@@ -11,11 +11,51 @@ Server-side Fabric mod for Minecraft 26.3: a team race to 100% advancements.
 - An in-game chest GUI with `/progress` (ops only).
 - Vanilla clients. Only the server needs the mod (plus Fabric API).
 
-## Install
+## Quick start
 
-1. Install a Fabric 26.3 server (loader 0.20.1+) and put Fabric API in `mods/`.
-2. Build with `./gradlew build` and copy `build/libs/wight-1.0.0.jar` to `mods/`.
-3. Start once. Edit `config/wight.json`, then restart or run `/wight reload`.
+This assumes you already have a Fabric 26.3 server (loader 0.20.1+, Java 25).
+
+1. **Add the mods.** Put [Fabric API](https://modrinth.com/mod/fabric-api)
+   for 26.3 and the Wight jar in the server's `mods/` folder. To build the jar
+   yourself:
+
+   ```sh
+   ./gradlew build
+   cp build/libs/wight-1.0.0.jar /path/to/server/mods/
+   ```
+
+2. **Start the server once.** This creates `config/wight.json` with two
+   placeholder teams (`red` and `blue`, using the placeholder players
+   `PlayerOne` to `PlayerEight`).
+
+3. **Set up the teams.** Edit `config/wight.json` (see [Config](#config-configwightjson)):
+   - Put each player's exact Minecraft username in their team's `players` list.
+     Case doesn't matter. Players who aren't on any team can still join, but
+     their advancements aren't tracked or shared.
+   - Give each team its own `password`. A team uses its password to log in to
+     the web UI. It's stored as plain text and isn't case-sensitive, so use a
+     simple word that isn't used anywhere else, and only give it to that team.
+
+4. **Make yourself op** so you can use the commands: `op <your-name>` in the
+   server console.
+
+5. **Apply the config.** Run `/wight reload` in game or in the server
+   console. If the config is invalid (missing password, no teams, broken
+   JSON), the error is shown and the old config stays active. Changes to the
+   `web` settings need a full restart. If the config was already invalid when
+   the server started, Wight is disabled (the error is in the server log): fix
+   the config and restart.
+
+6. **Start the race.** Once everyone is ready, run `/wight start`. This starts
+   the timer that is used for the finish times.
+
+7. **Share the web UI.** Give each team the URL `http://<server-address>:<port>/`
+   (the same address and port they use to connect in Minecraft, e.g.
+   `http://play.example.com:25565/`) and their team password.
+
+**Tip:** use a fresh world. The first time a player joins, all the progress
+they already have is merged into their team's progress. If players have
+already played on the world, run `/wight reset confirm` before `/wight start`.
 
 ## Config (`config/wight.json`)
 
@@ -59,6 +99,8 @@ traffic (Velocity, BungeeCord, TCPShield and similar), use `dedicated` mode and
 open `web.port`.
 
 ## Commands
+
+All commands except the GUI ones (`/progress`, `/wight`) also work from the server console.
 
 | Command | Who | What |
 |---|---|---|
