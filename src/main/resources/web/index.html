@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>Advancement Race</title>
+	<link rel="stylesheet" href="style.css">
+</head>
+<body>
+	<header class="topbar">
+		<h1>Advancement Race</h1>
+		<div id="timer" class="timer"></div>
+	</header>
+
+	<main>
+		<section id="teams" class="teams"></section>
+
+		<nav class="controls">
+			<div id="focus" class="button-row"></div>
+			<div id="tabs" class="button-row"></div>
+		</nav>
+
+		<section id="categories"></section>
+
+		<section class="lower">
+			<div class="panel">
+				<h2>Progressive advancements</h2>
+				<div id="progressive"></div>
+			</div>
+			<div class="panel">
+				<h2>Recent</h2>
+				<ol id="recent" class="recent"></ol>
+			</div>
+		</section>
+	</main>
+
+	<div id="tooltip" class="tooltip" hidden></div>
+	<div id="offline" class="offline" hidden>Connection lost, retrying...</div>
+	<script src="app.js"></script>
+</body>
+</html>

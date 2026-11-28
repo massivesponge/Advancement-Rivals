@@ -1,0 +1,84 @@
+# Wight
+
+Server-side Fabric mod for Minecraft 26.3: a team race to 100% advancements.
+
+- Teammates share advancement progress per criterion. This includes progressive
+  ones like Adventuring Time, Monsters Hunted, Two by Two and A Balanced Diet:
+  biomes, mobs and foods from every teammate count together.
+- A live progress page in the browser, served on the Minecraft port.
+- An in-game chest GUI with `/progress`.
+- Vanilla clients. Only the server needs the mod (plus Fabric API).
+
+## Install
+
+1. Install a Fabric 26.3 server (loader 0.20.1+) and put Fabric API in `mods/`.
+2. Build with `./gradlew build` and copy `build/libs/wight-1.0.0.jar` to `mods/`.
+3. Start once. Edit `config/wight.json`, then restart or run `/wight reload`.
+
+## Config (`config/wight.json`)
+
+```json
+{
+  "teams": [
+    {"id": "red",  "name": "Red Team",  "color": "red",  "players": ["Alice", "Bob", "Carol", "Dave"]},
+    {"id": "blue", "name": "Blue Team", "color": "blue", "players": ["Erin", "Frank", "Grace", "Heidi"]}
+  ],
+  "web": {"enabled": true, "mode": "shared", "port": 8080, "downloadTextures": true},
+  "namespaces": ["minecraft"],
+  "shareRewards": false,
+  "scoreboardTeams": true
+}
+```
+
+| Key | Meaning |
+|---|---|
+| `teams[].players` | Player names (case-insensitive). Any number of teams and players. |
+| `teams[].color` | Vanilla color name: `red`, `blue`, `green`, `gold`, `aqua`, `light_purple`, ... |
+| `web.mode` | `shared`: web UI on the Minecraft port. `dedicated`: own port `web.port`. |
+| `web.downloadTextures` | Download the client jar from Mojang once (into `wight-cache/`) for item icons. |
+| `namespaces` | Advancement namespaces that are shared and count towards 100%. Recipe advancements are never shared. |
+| `shareRewards` | Also give advancement XP/loot rewards to teammates (default: only the earner). |
+| `scoreboardTeams` | Create vanilla teams `wight_<id>` so names are colored in chat and tab. |
+
+## Web UI
+
+Open `http://<server-address>:<minecraft-port>/`, e.g. `http://play.example.com:25565/`.
+
+In `shared` mode the first bytes of each new connection are checked: HTTP
+requests go to the web UI, everything else goes to Minecraft untouched. This
+only serves plain HTTP. If a proxy in front of the server only passes Minecraft
+traffic (Velocity, BungeeCord, TCPShield and similar), use `dedicated` mode and
+open `web.port`.
+
+## Commands
+
+| Command | Who | What |
+|---|---|---|
+| `/progress` or `/wight` | everyone | Open the progress GUI |
+| `/wight start` | ops | Start the race timer |
+| `/wight reset confirm` | ops | Clear all team progress and revoke shared advancements from every team member (offline players are reset when they join) |
+| `/wight reload` | ops | Reload `config/wight.json` (web settings need a restart) |
+
+## How sharing works
+
+- Team progress is kept in `<world>/wight/race.json` and is the source of truth.
+- When a team member earns a criterion, every online teammate gets it too.
+  Only the earner gets the chat announcement and (by default) the rewards.
+- On a player's first join, their existing progress is merged into the team.
+  On later joins their advancements are made identical to the team's, so
+  catch-up, revokes and resets also apply to players who were offline.
+- `/advancement revoke` on a team member revokes for the whole team.
+
+## Development
+
+`./gradlew build` provisions JDK 25 automatically (Gradle toolchains).
+
+`./gradlew runTestServer` starts a dev server in `run/` with a test-only helper
+mod (`src/testmod`, not part of the built jar). It serves the web files straight
+from `src/main/resources/web`, and has commands for testing without a client:
+
+- `/wtest join <name>` and `/wtest leave <name>`: mock players
+- `/wtest menu <name> <slot>`: open the GUI (`-1`) or click a slot, and print its contents
+
+The web font is [Monocraft](https://github.com/IdreesInc/Monocraft) (OFL 1.1,
+see `src/main/resources/web/Monocraft-LICENSE.txt`).

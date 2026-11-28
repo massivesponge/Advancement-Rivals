@@ -1,0 +1,63 @@
+plugins {
+	id 'net.fabricmc.fabric-loom' version "${loom_version}"
+}
+
+base {
+	archivesName = project.archives_base_name
+}
+
+repositories {
+}
+
+// Dev-only helpers for manual testing (mock players). Not part of the built jar.
+sourceSets {
+	testmod {
+		compileClasspath += main.compileClasspath + main.output
+		runtimeClasspath += main.runtimeClasspath + main.output
+	}
+}
+
+loom {
+	mods {
+		"wight" {
+			sourceSet sourceSets.main
+		}
+		"wight_testmod" {
+			sourceSet sourceSets.testmod
+		}
+	}
+	runs {
+		testServer {
+			server()
+			name = "Test Server"
+			source sourceSets.testmod
+			runDir "run"
+			vmArg "-Dwight.webDir=${file('src/main/resources/web')}"
+		}
+	}
+}
+
+dependencies {
+	minecraft "com.mojang:minecraft:${project.minecraft_version}"
+	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
+	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+}
+
+processResources {
+	def version = project.version
+	inputs.property "version", version
+
+	filesMatching("fabric.mod.json") {
+		expand "version": version
+	}
+}
+
+tasks.withType(JavaCompile).configureEach {
+	it.options.release = 25
+}
+
+java {
+	toolchain {
+		languageVersion = JavaLanguageVersion.of(25)
+	}
+}

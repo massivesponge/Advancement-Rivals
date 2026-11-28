@@ -1,0 +1,9 @@
+{
+	"schemaVersion": 1,
+	"id": "wight_testmod",
+	"version": "1.0.0",
+	"name": "Wight test helpers",
+	"environment": "*",
+	"entrypoints": { "main": ["dev.sponge.wight.testmod.WightTestMod"] },
+	"depends": { "wight": "*" }
+}

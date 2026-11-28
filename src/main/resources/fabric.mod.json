@@ -1,0 +1,20 @@
+{
+	"schemaVersion": 1,
+	"id": "wight",
+	"version": "${version}",
+	"name": "Wight",
+	"description": "Team advancement race: shared advancements per team, web + in-game progress view.",
+	"authors": ["sponge"],
+	"license": "MIT",
+	"environment": "server",
+	"entrypoints": {
+		"main": ["dev.sponge.wight.Wight"]
+	},
+	"mixins": ["wight.mixins.json"],
+	"depends": {
+		"fabricloader": ">=0.20.1",
+		"minecraft": "~26.3",
+		"java": ">=25",
+		"fabric-api": "*"
+	}
+}
