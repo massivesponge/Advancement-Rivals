@@ -75,17 +75,37 @@ main {
 	pointer-events: none;
 }
 
-.slot.goal {
-	border-radius: 10px;
-}
-
-.slot.challenge {
-	clip-path: polygon(6px 0, calc(100% - 6px) 0, 100% 6px, 100% calc(100% - 6px), calc(100% - 6px) 100%, 6px 100%, 0 calc(100% - 6px), 0 6px);
-}
-
 .slot.dim .icon {
 	opacity: 0.45;
 	filter: grayscale(1);
+}
+
+/* Vanilla advancement frames (26x26 sprite, drawn at 2x like the 32px icons). */
+.slot.framed {
+	--slot-size: 52px;
+	background-color: transparent;
+	background-size: 100% 100%;
+	box-shadow: none;
+	image-rendering: pixelated;
+}
+
+.slot.framed .icon {
+	opacity: 1;
+	filter: none;
+}
+
+.slot.framed:hover::after {
+	display: none;
+}
+
+.slot.framed:hover {
+	filter: brightness(1.2);
+}
+
+.slot.framed .marks {
+	left: 8px;
+	right: 8px;
+	bottom: 7px;
 }
 
 .slot .marks {
@@ -556,4 +576,18 @@ details.prog summary::-webkit-details-marker {
 
 .recent .slot .icon {
 	transform: scale(0.75);
+}
+
+/* 1x frame in the recent list, icon at 16px. */
+.recent .slot.framed {
+	--slot-size: 26px;
+}
+
+.recent .slot.framed .icon {
+	flex-shrink: 0;
+	transform: scale(0.5);
+}
+
+.recent .slot.framed .marks {
+	display: none;
 }

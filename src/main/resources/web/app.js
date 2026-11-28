@@ -188,8 +188,12 @@ function slotNode(adv) {
 		const fraction = isDone(team, adv) ? 1 : countOf(team, adv) / total;
 		return el("div", { class: "mark" }, el("span", { style: { width: `${fraction * 100}%`, background: team.color } }));
 	}));
+	// Vanilla frame sprites from the client jar: gold when obtained, grey when not.
+	const framed = view.data.texturesReady;
+	const frameUrl = `url("tex/gui/sprites/advancements/${adv.frame}_frame_${dim ? "unobtained" : "obtained"}.png")`;
 	return el("div", {
-		class: `slot ${adv.frame}${dim ? " dim" : ""}`,
+		class: `slot ${adv.frame}${dim ? " dim" : ""}${framed ? " framed" : ""}`,
+		style: framed ? { backgroundImage: frameUrl } : {},
 		onmouseenter: (e) => showTooltip(e, adv),
 		onmousemove: moveTooltip,
 		onmouseleave: hideTooltip,
