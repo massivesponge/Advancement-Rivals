@@ -101,26 +101,26 @@ public class Wight implements ModInitializer {
 	}
 
 	private static void registerCommands(CommandDispatcher<CommandSourceStack> dispatcher) {
+		// Op only: the GUI shows every team's progress, and teammates already share advancements.
 		dispatcher.register(Commands.literal("progress")
+			.requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
 			.executes(Wight::openMenu));
 
 		dispatcher.register(Commands.literal("wight")
+			.requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
 			.executes(Wight::openMenu)
 			.then(Commands.literal("start")
-				.requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
 				.executes(ctx -> withRace(ctx, r -> {
 					r.start();
 					return "Race started";
 				})))
 			.then(Commands.literal("reset")
-				.requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
 				.then(Commands.literal("confirm")
 					.executes(ctx -> withRace(ctx, r -> {
 						r.reset();
 						return "All team progress cleared and shared advancements revoked";
 					}))))
 			.then(Commands.literal("reload")
-				.requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
 				.executes(ctx -> withRace(ctx, r -> {
 					r.reloadConfig();
 					return "Config reloaded (restart the server to apply web settings)";

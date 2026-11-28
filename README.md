@@ -5,8 +5,10 @@ Server-side Fabric mod for Minecraft 26.3: a team race to 100% advancements.
 - Teammates share advancement progress per criterion. This includes progressive
   ones like Adventuring Time, Monsters Hunted, Two by Two and A Balanced Diet:
   biomes, mobs and foods from every teammate count together.
-- A live progress page in the browser, served on the Minecraft port.
-- An in-game chest GUI with `/progress`.
+- A live progress page in the browser, served on the Minecraft port. Each team
+  logs in with its own password and only sees which advancements the other
+  teams have completed, not their partial progress.
+- An in-game chest GUI with `/progress` (ops only).
 - Vanilla clients. Only the server needs the mod (plus Fabric API).
 
 ## Install
@@ -20,8 +22,8 @@ Server-side Fabric mod for Minecraft 26.3: a team race to 100% advancements.
 ```json
 {
   "teams": [
-    {"id": "red",  "name": "Red Team",  "color": "red",  "players": ["Alice", "Bob", "Carol", "Dave"]},
-    {"id": "blue", "name": "Blue Team", "color": "blue", "players": ["Erin", "Frank", "Grace", "Heidi"]}
+    {"id": "red",  "name": "Red Team",  "color": "red",  "password": "apple", "players": ["Alice", "Bob", "Carol", "Dave"]},
+    {"id": "blue", "name": "Blue Team", "color": "blue", "password": "river", "players": ["Erin", "Frank", "Grace", "Heidi"]}
   ],
   "web": {"enabled": true, "mode": "shared", "port": 8080, "downloadTextures": true},
   "namespaces": ["minecraft"],
@@ -33,6 +35,7 @@ Server-side Fabric mod for Minecraft 26.3: a team race to 100% advancements.
 | Key | Meaning |
 |---|---|
 | `teams[].players` | Player names (case-insensitive). Any number of teams and players. |
+| `teams[].password` | Required. Web UI login for the team. Plain text, not case-sensitive, so keep it simple and not reused anywhere. |
 | `teams[].color` | Vanilla color name: `red`, `blue`, `green`, `gold`, `aqua`, `light_purple`, ... |
 | `web.mode` | `shared`: web UI on the Minecraft port. `dedicated`: own port `web.port`. |
 | `web.downloadTextures` | Download the client jar from Mojang once (into `wight-cache/`) for item icons. |
@@ -44,6 +47,11 @@ Server-side Fabric mod for Minecraft 26.3: a team race to 100% advancements.
 
 Open `http://<server-address>:<minecraft-port>/`, e.g. `http://play.example.com:25565/`.
 
+Pick your team and enter its password. You see your own team in full detail
+(criteria of progressive advancements like Adventuring Time). For other teams
+you only see which advancements they have completed (and by whom), not how far
+they are through progressive ones. The browser remembers the login.
+
 In `shared` mode the first bytes of each new connection are checked: HTTP
 requests go to the web UI, everything else goes to Minecraft untouched. This
 only serves plain HTTP. If a proxy in front of the server only passes Minecraft
@@ -54,7 +62,7 @@ open `web.port`.
 
 | Command | Who | What |
 |---|---|---|
-| `/progress` or `/wight` | everyone | Open the progress GUI |
+| `/progress` or `/wight` | ops | Open the progress GUI (shows every team's full progress) |
 | `/wight start` | ops | Start the race timer |
 | `/wight reset confirm` | ops | Clear all team progress and revoke shared advancements from every team member (offline players are reset when they join) |
 | `/wight reload` | ops | Reload `config/wight.json` (web settings need a restart) |

@@ -10,9 +10,20 @@
 	<header class="topbar">
 		<h1>Advancement Race</h1>
 		<div id="timer" class="timer"></div>
+		<div id="viewer" class="viewer" hidden></div>
 	</header>
 
-	<main>
+	<form id="login" class="panel login" hidden>
+		<h2>Choose your team</h2>
+		<div id="login-teams" class="button-row"></div>
+		<label>Team password
+			<input id="login-password" type="password" autocomplete="current-password" required>
+		</label>
+		<div id="login-error" class="login-error"></div>
+		<button class="button" type="submit">Log in</button>
+	</form>
+
+	<main id="race" hidden>
 		<section id="teams" class="teams"></section>
 
 		<nav class="controls">

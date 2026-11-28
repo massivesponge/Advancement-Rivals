@@ -10,7 +10,19 @@ const view = {
 	focus: localStorage.getItem("wight.focus") || "both",
 	tab: localStorage.getItem("wight.tab") || "all",
 	openDetails: new Set(),
+	auth: loadAuth(),
+	loginTeam: null,
+	pollTimer: null,
 };
+
+function loadAuth() {
+	try {
+		const auth = JSON.parse(localStorage.getItem("wight.auth"));
+		return auth && auth.team && auth.password ? auth : null;
+	} catch (e) {
+		return null;
+	}
+}
 
 const $ = (id) => document.getElementById(id);
 
@@ -49,6 +61,15 @@ function countOf(team, adv) {
 function hasCriterion(team, adv, criterion) {
 	const progress = teamAdv(team, adv.id);
 	return !!(progress && progress.got[criterion]);
+}
+
+// Only the viewer's own team has criterion detail; other teams only list done advancements.
+function isOwn(team) {
+	return team.id === view.data.viewer;
+}
+
+function ownTeam() {
+	return view.data.teams.find(isOwn);
 }
 
 function allAdvancements() {
@@ -123,21 +144,19 @@ function showTooltip(event, adv) {
 		let status;
 		if (progress && progress.done) {
 			status = `done by ${progress.by}, ${timeAgo(progress.at)}`;
-		} else if (total > 1) {
+		} else if (total > 1 && isOwn(team)) {
 			status = `${countOf(team, adv)}/${total}`;
 		} else {
 			status = "not done";
 		}
 		parts.push(el("div", { style: { color: team.color } }, `${team.name}: ${status}`));
 	}
-	if (total > 1) {
-		for (const team of focusTeams()) {
-			if (isDone(team, adv)) continue;
-			const missing = adv.criteria.filter(([name]) => !hasCriterion(team, adv, name)).map(([, label]) => label);
-			const shown = missing.slice(0, MAX_TOOLTIP_MISSING).join(", ");
-			const more = missing.length > MAX_TOOLTIP_MISSING ? ` and ${missing.length - MAX_TOOLTIP_MISSING} more` : "";
-			parts.push(el("div", { class: "missing" }, `${team.name} missing: ${shown}${more}`));
-		}
+	const own = ownTeam();
+	if (total > 1 && own && !isDone(own, adv)) {
+		const missing = adv.criteria.filter(([name]) => !hasCriterion(own, adv, name)).map(([, label]) => label);
+		const shown = missing.slice(0, MAX_TOOLTIP_MISSING).join(", ");
+		const more = missing.length > MAX_TOOLTIP_MISSING ? ` and ${missing.length - MAX_TOOLTIP_MISSING} more` : "";
+		parts.push(el("div", { class: "missing" }, `${own.name} missing: ${shown}${more}`));
 	}
 	tooltip.replaceChildren(...parts);
 	tooltip.hidden = false;
@@ -267,17 +286,20 @@ function renderProgressive() {
 				slotNode(adv),
 				el("div", { class: "prog-title" }, adv.title),
 				el("div", { class: "prog-bars" }, teams.map((team) => {
-					const count = isDone(team, adv) ? total : countOf(team, adv);
+					const done = isDone(team, adv);
+					const count = done ? total : countOf(team, adv);
+					const label = isOwn(team) || done ? `${count}/${total}` : "?";
 					return el("div", { class: "prog-bar" },
 						xpBar(count / total, team.color),
-						el("b", { style: { color: team.color } }, `${count}/${total}`),
+						el("b", { style: { color: team.color } }, label),
 					);
 				})),
 			),
 			el("div", { class: "criteria" }, adv.criteria.map(([name, label]) => {
-				const owners = teams.map((team) => hasCriterion(team, adv, name));
-				return el("div", { class: owners.every(Boolean) ? "all" : "" },
-					teams.map((team, i) => el("i", { title: team.name, style: { background: owners[i] ? team.color : "transparent" } })),
+				const own = ownTeam();
+				const got = own && (isDone(own, adv) || hasCriterion(own, adv, name));
+				return el("div", { class: got ? "all" : "" },
+					own ? el("i", { title: own.name, style: { background: got ? own.color : "transparent" } }) : null,
 					label,
 				);
 			})),
@@ -328,26 +350,122 @@ function render() {
 	renderProgressive();
 	renderRecent();
 	renderTimer();
+	renderViewer();
+}
+
+function renderViewer() {
+	const own = ownTeam();
+	$("viewer").hidden = !own;
+	if (!own) return;
+	$("viewer").replaceChildren(
+		el("span", {}, "Viewing as ", el("span", { style: { color: own.color } }, own.name)),
+		el("button", { class: "button", onclick: logout }, "Log out"),
+	);
+}
+
+// ---- login ----
+
+function showLogin(error) {
+	stopPolling();
+	view.data = null;
+	view.etag = null;
+	$("race").hidden = true;
+	$("viewer").hidden = true;
+	$("login").hidden = false;
+	$("login-error").textContent = error || "";
+	$("timer").textContent = "";
+	loadLoginTeams();
+}
+
+async function loadLoginTeams() {
+	let teams = [];
+	try {
+		const response = await fetch("api/teams", { cache: "no-cache" });
+		teams = await response.json();
+	} catch (e) {
+		$("login-error").textContent = "Server unreachable, reload to retry";
+	}
+	if (!teams.some((t) => t.id === view.loginTeam)) view.loginTeam = teams.length ? teams[0].id : null;
+	const renderButtons = () => $("login-teams").replaceChildren(...teams.map((team) =>
+		el("button", {
+			type: "button",
+			class: `button${view.loginTeam === team.id ? " active" : ""}`,
+			style: { color: view.loginTeam === team.id ? team.color : undefined },
+			onclick: () => {
+				view.loginTeam = team.id;
+				renderButtons();
+				$("login-password").focus();
+			},
+		}, team.name),
+	));
+	renderButtons();
+	$("login-password").focus();
+}
+
+$("login").addEventListener("submit", (event) => {
+	event.preventDefault();
+	if (!view.loginTeam) return;
+	view.auth = { team: view.loginTeam, password: $("login-password").value.trim() };
+	$("login-password").value = "";
+	startPolling();
+});
+
+function logout() {
+	view.auth = null;
+	localStorage.removeItem("wight.auth");
+	showLogin();
 }
 
 // ---- polling ----
 
+function stopPolling() {
+	clearTimeout(view.pollTimer);
+	view.pollTimer = null;
+}
+
+function startPolling() {
+	stopPolling();
+	view.etag = null;
+	poll();
+}
+
 async function poll() {
+	const auth = view.auth;
+	if (!auth) {
+		showLogin();
+		return;
+	}
 	try {
-		const headers = view.etag ? { "If-None-Match": view.etag } : {};
+		const headers = {
+			"X-Wight-Team": encodeURIComponent(auth.team),
+			"X-Wight-Password": encodeURIComponent(auth.password),
+		};
+		if (view.etag) headers["If-None-Match"] = view.etag;
 		const response = await fetch("api/state", { headers, cache: "no-cache" });
+		if (auth !== view.auth) return;
 		$("offline").hidden = true;
+		if (response.status === 401) {
+			view.auth = null;
+			localStorage.removeItem("wight.auth");
+			showLogin("Wrong password");
+			return;
+		}
 		if (response.status === 200) {
+			localStorage.setItem("wight.auth", JSON.stringify(auth));
 			view.etag = response.headers.get("ETag");
 			view.data = await response.json();
 			view.clockOffset = view.data.now - Date.now();
+			$("login").hidden = true;
+			$("race").hidden = false;
 			render();
 		}
 	} catch (e) {
+		if (auth !== view.auth) return;
 		$("offline").hidden = false;
 	}
-	setTimeout(poll, POLL_MS);
+	view.pollTimer = setTimeout(poll, POLL_MS);
 }
 
 setInterval(renderTimer, 1000);
-poll();
+if (view.auth) startPolling();
+else showLogin();

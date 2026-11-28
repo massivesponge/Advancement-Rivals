@@ -14,12 +14,16 @@ import io.netty.handler.codec.http.HttpVersion;
 import io.netty.handler.timeout.IdleStateEvent;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import org.jspecify.annotations.Nullable;
 
-/** Routes: static files from /web in the mod jar, /api/state, and /tex/<path> textures. */
+/**
+ * Routes: static files from /web in the mod jar, /api/teams, /api/state and /tex/<path> textures.
+ * /api/state needs the X-Wight-Team and X-Wight-Password headers and answers 401 otherwise.
+ */
 public class WebHandler extends SimpleChannelInboundHandler<FullHttpRequest> {
 	private static final Map<String, String> STATIC_FILES = Map.of(
 		"/", "index.html",
@@ -46,12 +50,16 @@ public class WebHandler extends SimpleChannelInboundHandler<FullHttpRequest> {
 			path = path.substring(0, query);
 		}
 
-		if (path.equals("/api/state")) {
-			String ifNoneMatch = request.headers().get(HttpHeaderNames.IF_NONE_MATCH);
+		if (path.equals("/api/state") || path.equals("/api/teams")) {
+			boolean state = path.equals("/api/state");
 			FullHttpRequest retained = request.retain();
 			WebServer.ensureFresh().whenComplete((ignored, error) -> ctx.executor().execute(() -> {
 				try {
-					sendState(ctx, retained, ifNoneMatch);
+					if (state) {
+						sendState(ctx, retained);
+					} else {
+						sendJson(ctx, retained, WebServer.snapshot().teamsJson());
+					}
 				} finally {
 					retained.release();
 				}
@@ -83,18 +91,44 @@ public class WebHandler extends SimpleChannelInboundHandler<FullHttpRequest> {
 		send(ctx, request, response);
 	}
 
-	private static void sendState(ChannelHandlerContext ctx, FullHttpRequest request, @Nullable String ifNoneMatch) {
-		String etag = "\"" + WebServer.stateVersion() + "\"";
+	private static void sendState(ChannelHandlerContext ctx, FullHttpRequest request) {
+		WebServer.Snapshot snapshot = WebServer.snapshot();
+		String team = header(request, "X-Wight-Team");
+		String json = snapshot.stateFor(team, header(request, "X-Wight-Password"));
+		if (json == null) {
+			send(ctx, request, status(HttpResponseStatus.UNAUTHORIZED));
+			return;
+		}
+		String etag = "\"" + team + "-" + snapshot.version() + "\"";
 		FullHttpResponse response;
-		if (etag.equals(ifNoneMatch)) {
+		if (etag.equals(request.headers().get(HttpHeaderNames.IF_NONE_MATCH))) {
 			response = status(HttpResponseStatus.NOT_MODIFIED);
 			response.content().clear();
 		} else {
-			response = ok(WebServer.stateJson().getBytes(StandardCharsets.UTF_8), "application/json; charset=utf-8");
+			response = ok(json.getBytes(StandardCharsets.UTF_8), "application/json; charset=utf-8");
 		}
 		response.headers().set(HttpHeaderNames.ETAG, etag);
 		response.headers().set(HttpHeaderNames.CACHE_CONTROL, "no-cache");
 		send(ctx, request, response);
+	}
+
+	private static void sendJson(ChannelHandlerContext ctx, FullHttpRequest request, String json) {
+		FullHttpResponse response = ok(json.getBytes(StandardCharsets.UTF_8), "application/json; charset=utf-8");
+		response.headers().set(HttpHeaderNames.CACHE_CONTROL, "no-cache");
+		send(ctx, request, response);
+	}
+
+	/** Header values are URI-encoded by the web UI so any characters survive. */
+	private static @Nullable String header(FullHttpRequest request, String name) {
+		String value = request.headers().get(name);
+		if (value == null) {
+			return null;
+		}
+		try {
+			return URLDecoder.decode(value, StandardCharsets.UTF_8);
+		} catch (IllegalArgumentException e) {
+			return null;
+		}
 	}
 
 	private static byte @Nullable [] staticFile(String name) {

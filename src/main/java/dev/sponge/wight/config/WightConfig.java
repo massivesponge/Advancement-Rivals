@@ -16,8 +16,8 @@ public class WightConfig {
 	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
 
 	public List<TeamConfig> teams = new ArrayList<>(List.of(
-		new TeamConfig("red", "Red Team", "red", List.of("PlayerOne", "PlayerTwo", "PlayerThree", "PlayerFour")),
-		new TeamConfig("blue", "Blue Team", "blue", List.of("PlayerFive", "PlayerSix", "PlayerSeven", "PlayerEight"))
+		new TeamConfig("red", "Red Team", "red", "apple", List.of("PlayerOne", "PlayerTwo", "PlayerThree", "PlayerFour")),
+		new TeamConfig("blue", "Blue Team", "blue", "river", List.of("PlayerFive", "PlayerSix", "PlayerSeven", "PlayerEight"))
 	));
 	public WebConfig web = new WebConfig();
 	/** Advancement namespaces that are shared and count towards 100%. */
@@ -32,17 +32,24 @@ public class WightConfig {
 		public String name;
 		/** Vanilla color name: red, blue, green, gold, aqua, light_purple, ... */
 		public String color;
+		/** Web UI login for this team. Plain text, compared case-insensitively. */
+		public String password;
 		public List<String> players;
 
-		public TeamConfig(String id, String name, String color, List<String> players) {
+		public TeamConfig(String id, String name, String color, String password, List<String> players) {
 			this.id = id;
 			this.name = name;
 			this.color = color;
+			this.password = password;
 			this.players = new ArrayList<>(players);
 		}
 
 		public boolean hasPlayer(String playerName) {
 			return players.stream().anyMatch(p -> p.equalsIgnoreCase(playerName));
+		}
+
+		public boolean checkPassword(String attempt) {
+			return attempt != null && password.equalsIgnoreCase(attempt.trim());
 		}
 	}
 
@@ -108,6 +115,10 @@ public class WightConfig {
 			if (team.name == null) {
 				team.name = team.id;
 			}
+			if (team.password == null || team.password.isBlank()) {
+				throw new IOException("Team " + team.id + " needs a password (used to log in to the web UI)");
+			}
+			team.password = team.password.trim();
 			if (team.color == null) {
 				team.color = "white";
 			}

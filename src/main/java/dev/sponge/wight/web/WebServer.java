@@ -1,6 +1,7 @@
 package dev.sponge.wight.web;
 
 import dev.sponge.wight.Wight;
+import dev.sponge.wight.config.WightConfig.TeamConfig;
 import dev.sponge.wight.config.WightConfig.WebConfig;
 import dev.sponge.wight.race.RaceManager;
 import io.netty.bootstrap.ServerBootstrap;
@@ -16,6 +17,8 @@ import io.netty.handler.codec.http.HttpServerCodec;
 import io.netty.handler.codec.http.HttpServerKeepAliveHandler;
 import io.netty.handler.timeout.IdleStateHandler;
 import java.nio.file.Path;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import org.jspecify.annotations.Nullable;
@@ -24,8 +27,7 @@ import org.jspecify.annotations.Nullable;
 public final class WebServer {
 	private static final int REBUILD_INTERVAL_TICKS = 10;
 
-	private static volatile String stateJson = "{}";
-	private static volatile long stateVersion = -1;
+	private static volatile Snapshot snapshot = Snapshot.EMPTY;
 	private static volatile @Nullable TextureSource textures;
 	private static volatile @Nullable RaceManager race;
 
@@ -94,8 +96,7 @@ public final class WebServer {
 		}
 		textures = null;
 		race = null;
-		stateJson = "{}";
-		stateVersion = -1;
+		snapshot = Snapshot.EMPTY;
 		builtVersion = -1;
 	}
 
@@ -112,13 +113,34 @@ public final class WebServer {
 		if (tick % REBUILD_INTERVAL_TICKS != 0 || race.version() == builtVersion) {
 			return;
 		}
-		builtVersion = race.version();
-		stateJson = StateJson.build(race, textures);
-		stateVersion = builtVersion;
+		rebuild(race);
 	}
 
-	static String stateJson() {
-		return stateJson;
+	private static void rebuild(RaceManager race) {
+		builtVersion = race.version();
+		Map<String, TeamView> views = new HashMap<>();
+		for (TeamConfig team : race.config().teams) {
+			views.put(team.id, new TeamView(team.password, StateJson.build(race, textures, team.id)));
+		}
+		snapshot = new Snapshot(builtVersion, Map.copyOf(views), StateJson.teams(race));
+	}
+
+	/** Immutable view of the race for the web threads, one JSON per viewing team. */
+	record Snapshot(long version, Map<String, TeamView> teams, String teamsJson) {
+		static final Snapshot EMPTY = new Snapshot(-1, Map.of(), "[]");
+
+		/** The team's JSON if the password matches, otherwise null. */
+		@Nullable String stateFor(@Nullable String teamId, @Nullable String password) {
+			TeamView view = teamId == null || password == null ? null : teams.get(teamId);
+			return view != null && view.password.equalsIgnoreCase(password.trim()) ? view.json : null;
+		}
+	}
+
+	record TeamView(String password, String json) {
+	}
+
+	static Snapshot snapshot() {
+		return snapshot;
 	}
 
 	/**
@@ -127,20 +149,14 @@ public final class WebServer {
 	 */
 	static CompletableFuture<Void> ensureFresh() {
 		RaceManager current = race;
-		if (current == null || current.version() == stateVersion) {
+		if (current == null || current.version() == snapshot.version()) {
 			return CompletableFuture.completedFuture(null);
 		}
 		return CompletableFuture.runAsync(() -> {
 			if (current.version() != builtVersion) {
-				builtVersion = current.version();
-				stateJson = StateJson.build(current, textures);
-				stateVersion = builtVersion;
+				rebuild(current);
 			}
 		}, current.server()).orTimeout(2, TimeUnit.SECONDS).exceptionally(e -> null);
-	}
-
-	static long stateVersion() {
-		return stateVersion;
 	}
 
 	static @Nullable TextureSource textures() {

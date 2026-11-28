@@ -13,16 +13,20 @@ import java.util.Map;
 import java.util.Set;
 import net.minecraft.server.level.ServerPlayer;
 
-/** Serializes the whole race for the web UI. Built on the server thread. */
+/**
+ * Serializes the race as seen by one team. Built on the server thread.
+ * The viewer's own team gets full criterion detail; other teams only show which advancements are done.
+ */
 public final class StateJson {
 	private static final Gson GSON = new Gson();
 
 	private StateJson() {
 	}
 
-	public static String build(RaceManager race, TextureSource textures) {
+	public static String build(RaceManager race, TextureSource textures, String viewerTeamId) {
 		JsonObject root = new JsonObject();
 		root.addProperty("version", race.version());
+		root.addProperty("viewer", viewerTeamId);
 		root.addProperty("now", System.currentTimeMillis());
 		if (race.state().startedAt != null) {
 			root.addProperty("startedAt", race.state().startedAt);
@@ -50,7 +54,7 @@ public final class StateJson {
 
 		JsonArray teams = new JsonArray();
 		for (TeamConfig team : race.config().teams) {
-			teams.add(team(race, team));
+			teams.add(team(race, team, team.id.equals(viewerTeamId)));
 		}
 		root.add("teams", teams);
 
@@ -90,7 +94,20 @@ public final class StateJson {
 		return adv;
 	}
 
-	private static JsonObject team(RaceManager race, TeamConfig team) {
+	/** Public team list for the login screen. */
+	public static String teams(RaceManager race) {
+		JsonArray teams = new JsonArray();
+		for (TeamConfig team : race.config().teams) {
+			JsonObject out = new JsonObject();
+			out.addProperty("id", team.id);
+			out.addProperty("name", team.name);
+			out.addProperty("color", String.format("#%06x", RaceManager.teamRgb(team)));
+			teams.add(out);
+		}
+		return GSON.toJson(teams);
+	}
+
+	private static JsonObject team(RaceManager race, TeamConfig team, boolean own) {
 		TeamProgress progress = race.progress(team.id);
 		JsonObject out = new JsonObject();
 		out.addProperty("id", team.id);
@@ -120,10 +137,12 @@ public final class StateJson {
 			if (earned.isEmpty()) {
 				continue;
 			}
-			JsonObject adv = new JsonObject();
 			boolean isDone = entry.isDone(earned::containsKey);
+			if (!own && !isDone) {
+				continue;
+			}
+			JsonObject adv = new JsonObject();
 			adv.addProperty("done", isDone);
-			adv.addProperty("count", entry.count(earned::containsKey));
 			if (isDone) {
 				done++;
 				// The criterion that completed it is the most recent one.
@@ -131,6 +150,11 @@ public final class StateJson {
 				adv.addProperty("by", last.by());
 				adv.addProperty("at", last.at());
 			}
+			advancements.add(entry.id(), adv);
+			if (!own) {
+				continue;
+			}
+			adv.addProperty("count", entry.count(earned::containsKey));
 			JsonObject criteria = new JsonObject();
 			for (Map.Entry<String, Earned> e : earned.entrySet()) {
 				JsonObject c = new JsonObject();
@@ -139,7 +163,6 @@ public final class StateJson {
 				criteria.add(e.getKey(), c);
 			}
 			adv.add("got", criteria);
-			advancements.add(entry.id(), adv);
 		}
 		out.addProperty("done", done);
 		out.add("advancements", advancements);
