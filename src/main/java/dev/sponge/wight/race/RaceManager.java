@@ -24,6 +24,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.PlayerAdvancements;
 import net.minecraft.server.ServerScoreboard;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.players.NameAndId;
 import net.minecraft.world.level.storage.LevelResource;
 import net.minecraft.world.scores.PlayerTeam;
 import net.minecraft.world.scores.TeamColor;
@@ -266,6 +267,48 @@ public class RaceManager {
 		state.startedAt = System.currentTimeMillis();
 		changed();
 		broadcast(Component.literal("The advancement race has started!").withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD));
+	}
+
+	// ---- session lock ----
+
+	public static final String DEFAULT_LOCK_MESSAGE = "The play session is over, see you next time!";
+
+	public boolean isLocked() {
+		return state.lockMessage != null;
+	}
+
+	/** Refuses new logins from non-ops and kicks non-ops who are online. Returns how many were kicked. */
+	public int lock(String message) {
+		state.lockMessage = message == null || message.isBlank() ? DEFAULT_LOCK_MESSAGE : message.trim();
+		changed();
+		save();
+		Component reason = lockReason();
+		int kicked = 0;
+		for (ServerPlayer player : List.copyOf(server.getPlayerList().getPlayers())) {
+			if (!server.getPlayerList().isOp(player.nameAndId())) {
+				player.connection.disconnect(reason);
+				kicked++;
+			}
+		}
+		return kicked;
+	}
+
+	public void unlock() {
+		state.lockMessage = null;
+		changed();
+		save();
+	}
+
+	/** Login refusal message while locked, null if this player may join. Ops always may. */
+	public @Nullable Component checkLogin(NameAndId player) {
+		if (!isLocked() || server.getPlayerList().isOp(player)) {
+			return null;
+		}
+		return lockReason();
+	}
+
+	private Component lockReason() {
+		return Component.literal(state.lockMessage);
 	}
 
 	/** Clears all team progress and revokes shared advancements from every team member. */

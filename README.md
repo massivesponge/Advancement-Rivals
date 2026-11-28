@@ -65,6 +65,8 @@ open `web.port`.
 | `/progress` or `/wight` | ops | Open the progress GUI (shows every team's full progress) |
 | `/wight start` | ops | Start the race timer |
 | `/wight reset confirm` | ops | Clear all team progress and revoke shared advancements from every team member (offline players are reset when they join) |
+| `/wight lock [message]` | ops | End the play session: kick all non-ops and refuse their logins with `message` until unlocked. Survives restarts; the web UI stays up |
+| `/wight unlock` | ops | Start the play session: let players join again |
 | `/wight reload` | ops | Reload `config/wight.json` (web settings need a restart) |
 
 ## How sharing works

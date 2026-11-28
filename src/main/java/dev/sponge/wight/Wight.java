@@ -1,6 +1,7 @@
 package dev.sponge.wight;
 
 import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import dev.sponge.wight.config.WightConfig;
 import dev.sponge.wight.gui.ProgressMenu;
@@ -120,11 +121,24 @@ public class Wight implements ModInitializer {
 						r.reset();
 						return "All team progress cleared and shared advancements revoked";
 					}))))
+			.then(Commands.literal("lock")
+				.executes(ctx -> withRace(ctx, r -> lockMessage(r.lock(null))))
+				.then(Commands.argument("message", StringArgumentType.greedyString())
+					.executes(ctx -> withRace(ctx, r -> lockMessage(r.lock(StringArgumentType.getString(ctx, "message")))))))
+			.then(Commands.literal("unlock")
+				.executes(ctx -> withRace(ctx, r -> {
+					r.unlock();
+					return "Server unlocked, players can join again";
+				})))
 			.then(Commands.literal("reload")
 				.executes(ctx -> withRace(ctx, r -> {
 					r.reloadConfig();
 					return "Config reloaded (restart the server to apply web settings)";
 				}))));
+	}
+
+	private static String lockMessage(int kicked) {
+		return "Server locked, only ops can join (kicked " + kicked + " player" + (kicked == 1 ? "" : "s") + ")";
 	}
 
 	private static int openMenu(CommandContext<CommandSourceStack> ctx) {

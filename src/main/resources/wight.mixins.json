@@ -4,6 +4,7 @@
 	"compatibilityLevel": "JAVA_25",
 	"mixins": [
 		"PlayerAdvancementsMixin",
+		"PlayerListMixin",
 		"ServerChannelInitializerMixin"
 	],
 	"injectors": { "defaultRequire": 1 }

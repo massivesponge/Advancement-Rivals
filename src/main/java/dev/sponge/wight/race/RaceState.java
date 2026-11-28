@@ -24,6 +24,8 @@ public class RaceState {
 	/** Lowercase names of players whose advancements are mirrored from their team on join. */
 	public Set<String> knownPlayers = new HashSet<>();
 	public Map<String, TeamProgress> teams = new LinkedHashMap<>();
+	/** Kick message while the server is locked between play sessions, null when unlocked. */
+	public String lockMessage;
 
 	public static class TeamProgress {
 		public Long finishedAt;
