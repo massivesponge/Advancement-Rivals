@@ -63,6 +63,25 @@ public class WightTestMod implements ModInitializer {
 						throw t;
 					}
 					}))))
+				.then(Commands.literal("fill").executes(ctx -> {
+					MinecraftServer server = ctx.getSource().getServer();
+					var race = dev.sponge.wight.Wight.race();
+					if (race == null) {
+						return 0;
+					}
+					int joined = 0;
+					for (var team : race.config().teams) {
+						for (String name : team.players) {
+							if (server.getPlayerList().getPlayerByName(name) == null) {
+								join(server, name);
+								joined++;
+							}
+						}
+					}
+					int count = joined;
+					ctx.getSource().sendSuccess(() -> Component.literal("joined " + count + " fake players"), false);
+					return count;
+				}))
 				.then(Commands.literal("leave").then(Commands.argument("name", StringArgumentType.word()).executes(ctx -> {
 					String name = StringArgumentType.getString(ctx, "name");
 					ServerPlayer player = ctx.getSource().getServer().getPlayerList().getPlayerByName(name);
