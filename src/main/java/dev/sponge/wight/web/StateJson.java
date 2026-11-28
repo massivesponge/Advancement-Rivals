@@ -8,9 +8,7 @@ import dev.sponge.wight.race.Catalog;
 import dev.sponge.wight.race.RaceManager;
 import dev.sponge.wight.race.RaceState.Earned;
 import dev.sponge.wight.race.RaceState.TeamProgress;
-import java.util.LinkedHashSet;
 import java.util.Map;
-import java.util.Set;
 import net.minecraft.server.level.ServerPlayer;
 
 /**
@@ -34,18 +32,15 @@ public final class StateJson {
 		root.addProperty("total", race.catalog().total());
 		root.addProperty("texturesReady", textures != null && textures.isReady());
 
-		Set<String> iconItems = new LinkedHashSet<>();
 		JsonArray categories = new JsonArray();
 		for (Catalog.Category category : race.catalog().categories()) {
 			JsonObject cat = new JsonObject();
 			cat.addProperty("id", category.id());
 			cat.addProperty("title", category.title());
 			cat.addProperty("icon", category.icon());
-			iconItems.add(category.icon());
 			JsonArray advancements = new JsonArray();
 			for (Catalog.Entry entry : category.entries()) {
 				advancements.add(entry(entry));
-				iconItems.add(entry.iconItem());
 			}
 			cat.add("advancements", advancements);
 			categories.add(cat);
@@ -58,16 +53,6 @@ public final class StateJson {
 		}
 		root.add("teams", teams);
 
-		JsonObject icons = new JsonObject();
-		if (textures != null) {
-			for (String item : iconItems) {
-				JsonObject icon = textures.icon(item);
-				if (icon != null) {
-					icons.add(item, icon);
-				}
-			}
-		}
-		root.add("icons", icons);
 		return GSON.toJson(root);
 	}
 

@@ -98,35 +98,21 @@ function timeAgo(at) {
 
 // ---- icons ----
 
-function layerNodes(layers) {
-	return layers.flatMap((layer) => {
-		const url = `url("tex/${layer.t}.png")`;
-		const nodes = [el("div", { class: "layer", style: { backgroundImage: url } })];
-		if (layer.c) {
-			nodes.push(el("div", {
-				class: "tint",
-				style: { backgroundColor: layer.c, maskImage: url, webkitMaskImage: url },
-			}));
-		}
-		return nodes;
-	});
+// Icons are rendered by the server like the in-game inventory (64px PNGs, shown at 32px).
+function letterIcon(itemId, title) {
+	return el("div", { class: "icon letter" }, (title || itemId.split(":").pop()).charAt(0).toUpperCase());
 }
 
 function iconNode(itemId, title) {
-	const icon = view.data.icons[itemId];
-	if (icon && icon.type === "flat") {
-		return el("div", { class: "icon" }, layerNodes(icon.layers));
-	}
-	if (icon && icon.type === "cube") {
-		return el("div", { class: "icon cube" },
-			el("div", { class: "cube-inner" },
-				el("div", { class: "face top" }, layerNodes(icon.top)),
-				el("div", { class: "face left" }, layerNodes(icon.left)),
-				el("div", { class: "face right" }, layerNodes(icon.right)),
-			),
-		);
-	}
-	return el("div", { class: "icon letter" }, (title || itemId.split(":").pop()).charAt(0).toUpperCase());
+	if (!view.data.texturesReady) return letterIcon(itemId, title);
+	const [namespace, path] = itemId.includes(":") ? itemId.split(":") : ["minecraft", itemId];
+	return el("img", {
+		class: "icon",
+		src: `icon/${namespace}/${path}.png`,
+		alt: "",
+		draggable: "false",
+		onerror: (e) => e.target.replaceWith(letterIcon(itemId, title)),
+	});
 }
 
 // ---- tooltip ----

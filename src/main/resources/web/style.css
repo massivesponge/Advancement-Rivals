@@ -508,26 +508,12 @@ details.prog summary::-webkit-details-marker {
 
 .icon {
 	position: relative;
+	display: block;
+	flex-shrink: 0;
 	width: 32px;
 	height: 32px;
-	isolation: isolate;
-}
-
-.icon .layer,
-.icon .tint {
-	position: absolute;
-	inset: 0;
-	background-size: 100% auto;
-	background-repeat: no-repeat;
-	image-rendering: pixelated;
-}
-
-.icon .tint {
-	mix-blend-mode: multiply;
-	mask-size: 100% auto;
-	mask-repeat: no-repeat;
-	-webkit-mask-size: 100% auto;
-	-webkit-mask-repeat: no-repeat;
+	/* Rendered at 64px; smooth downscaling keeps 3D edges clean and flat items exact. */
+	image-rendering: auto;
 }
 
 .icon.letter {
@@ -539,43 +525,9 @@ details.prog summary::-webkit-details-marker {
 	font-size: 16px;
 }
 
-.icon.cube {
-	perspective: none;
-}
-
-.cube-inner {
-	position: absolute;
-	left: 7px;
-	top: 9px;
-	width: 18px;
-	height: 18px;
-	transform-style: preserve-3d;
-	transform: rotateX(-30deg) rotateY(-45deg);
-}
-
-.cube-inner .face {
-	position: absolute;
-	width: 18px;
-	height: 18px;
-	isolation: isolate;
-}
-
-.cube-inner .top {
-	transform: rotateX(90deg) translateZ(9px);
-}
-
-.cube-inner .left {
-	transform: translateZ(9px);
-	filter: brightness(0.8);
-}
-
-.cube-inner .right {
-	transform: rotateY(90deg) translateZ(9px);
-	filter: brightness(0.6);
-}
-
 .recent .slot .icon {
-	transform: scale(0.75);
+	width: 24px;
+	height: 24px;
 }
 
 /* 1x frame in the recent list, icon at 16px. */
@@ -584,8 +536,8 @@ details.prog summary::-webkit-details-marker {
 }
 
 .recent .slot.framed .icon {
-	flex-shrink: 0;
-	transform: scale(0.5);
+	width: 16px;
+	height: 16px;
 }
 
 .recent .slot.framed .marks {

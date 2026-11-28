@@ -21,7 +21,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Routes: static files from /web in the mod jar, /api/teams, /api/state and /tex/<path> textures.
+ * Routes: static files from /web in the mod jar, /api/teams, /api/state, /tex/<path> textures and /icon/<namespace>/<item> rendered item icons.
  * /api/state needs the X-Wight-Team and X-Wight-Password headers and answers 401 otherwise.
  */
 public class WebHandler extends SimpleChannelInboundHandler<FullHttpRequest> {
@@ -64,6 +64,21 @@ public class WebHandler extends SimpleChannelInboundHandler<FullHttpRequest> {
 					retained.release();
 				}
 			}));
+			return;
+		}
+
+		if (path.startsWith("/icon/") && path.endsWith(".png")) {
+			TextureSource textures = WebServer.textures();
+			String id = path.substring(6, path.length() - 4);
+			int slash = id.indexOf('/');
+			byte[] png = textures == null || slash < 0 ? null : textures.icon(id.substring(0, slash) + ":" + id.substring(slash + 1));
+			if (png == null) {
+				send(ctx, request, status(HttpResponseStatus.NOT_FOUND));
+				return;
+			}
+			FullHttpResponse response = ok(png, "image/png");
+			response.headers().set(HttpHeaderNames.CACHE_CONTROL, "public, max-age=86400");
+			send(ctx, request, response);
 			return;
 		}
 
