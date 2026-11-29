@@ -21,7 +21,7 @@ This assumes you already have a Fabric 26.3 server (loader 0.20.1+, Java 25).
 
    ```sh
    ./gradlew build
-   cp build/libs/wight-1.0.0.jar /path/to/server/mods/
+   cp build/libs/wight-1.0.1.jar /path/to/server/mods/
    ```
 
 2. **Start the server once.** This creates `config/wight.json` with two
