@@ -244,19 +244,20 @@ public class ProgressMenu extends ChestMenu {
 		stack.set(DataComponents.CUSTOM_NAME, plain("Race standings", ChatFormatting.GOLD));
 		List<Component> lore = new ArrayList<>();
 		int total = race.catalog().total();
-		Long startedAt = race.state().startedAt;
 		for (TeamConfig team : race.config().teams) {
 			int done = race.doneCount(team.id);
 			int percent = total == 0 ? 0 : done * 100 / total;
 			MutableComponent line = plain(team.name + ": " + done + "/" + total + " (" + percent + "%)", RaceManager.teamColor(team));
-			Long finishedAt = race.progress(team.id).finishedAt;
-			if (finishedAt != null && startedAt != null) {
-				line.append(plain(" finished " + RaceManager.formatDuration(finishedAt - startedAt), ChatFormatting.GOLD));
+			Long finishedIn = race.state().finishTime(race.progress(team.id));
+			if (finishedIn != null) {
+				line.append(plain(" finished " + RaceManager.formatDuration(finishedIn), ChatFormatting.GOLD));
 			}
 			lore.add(line);
 		}
-		if (startedAt != null) {
-			lore.add(plain("Time: " + RaceManager.formatDuration(System.currentTimeMillis() - startedAt), ChatFormatting.GRAY));
+		Long elapsed = race.elapsed();
+		if (elapsed != null) {
+			String paused = race.state().isPaused() ? " (paused)" : "";
+			lore.add(plain("Time: " + RaceManager.formatDuration(elapsed) + paused, ChatFormatting.GRAY));
 		}
 		stack.set(DataComponents.LORE, new ItemLore(lore));
 		return stack;

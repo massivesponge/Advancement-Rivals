@@ -194,11 +194,11 @@ function xpBar(fraction, color, label) {
 }
 
 function renderTeams() {
-	const { teams, total, startedAt } = view.data;
+	const { teams, total } = view.data;
 	$("teams").replaceChildren(...teams.map((team) => {
 		const percent = total ? Math.floor((team.done / total) * 100) : 0;
-		const finished = team.finishedAt
-			? el("div", { class: "finished" }, startedAt ? `Finished in ${formatDuration(team.finishedAt - startedAt)}` : "Finished!")
+		const finished = team.finished
+			? el("div", { class: "finished" }, team.finishedIn != null ? `Finished in ${formatDuration(team.finishedIn)}` : "Finished!")
 			: null;
 		return el("div", { class: "panel team" },
 			el("div", { class: "team-head" },
@@ -319,14 +319,22 @@ function renderRecent() {
 
 function renderTimer() {
 	const timer = $("timer");
-	if (!view.data || !view.data.startedAt) {
+	const data = view.data;
+	if (!data || data.elapsed == null) {
 		timer.textContent = "";
 		return;
 	}
-	const finishes = view.data.teams.map((t) => t.finishedAt).filter(Boolean);
-	const allDone = finishes.length === view.data.teams.length;
-	const end = allDone ? Math.max(...finishes) : Date.now() + view.clockOffset;
-	timer.textContent = formatDuration(end - view.data.startedAt);
+	const finishes = data.teams.map((t) => t.finishedIn).filter((t) => t != null);
+	if (finishes.length === data.teams.length) {
+		timer.textContent = formatDuration(Math.max(...finishes));
+		return;
+	}
+	if (data.paused) {
+		timer.textContent = `${formatDuration(data.elapsed)} (paused)`;
+		return;
+	}
+	const sincePoll = Date.now() + view.clockOffset - data.now;
+	timer.textContent = formatDuration(data.elapsed + sincePoll);
 }
 
 function render() {

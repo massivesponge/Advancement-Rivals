@@ -25,9 +25,13 @@ public final class StateJson {
 		JsonObject root = new JsonObject();
 		root.addProperty("version", race.version());
 		root.addProperty("viewer", viewerTeamId);
-		root.addProperty("now", System.currentTimeMillis());
-		if (race.state().startedAt != null) {
-			root.addProperty("startedAt", race.state().startedAt);
+		long now = System.currentTimeMillis();
+		root.addProperty("now", now);
+		Long elapsed = race.state().elapsed(now);
+		if (elapsed != null) {
+			// Race time at "now" with pauses excluded; the page keeps counting from it unless paused.
+			root.addProperty("elapsed", elapsed);
+			root.addProperty("paused", race.state().isPaused());
 		}
 		root.addProperty("total", race.catalog().total());
 		root.addProperty("texturesReady", textures != null && textures.isReady());
@@ -99,7 +103,11 @@ public final class StateJson {
 		out.addProperty("name", team.name);
 		out.addProperty("color", String.format("#%06x", RaceManager.teamRgb(team)));
 		if (progress.finishedAt != null) {
-			out.addProperty("finishedAt", progress.finishedAt);
+			out.addProperty("finished", true);
+			Long finishedIn = race.state().finishTime(progress);
+			if (finishedIn != null) {
+				out.addProperty("finishedIn", finishedIn);
+			}
 		}
 
 		JsonArray members = new JsonArray();

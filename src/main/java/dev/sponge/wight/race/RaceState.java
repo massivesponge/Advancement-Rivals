@@ -21,6 +21,10 @@ public class RaceState {
 	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 
 	public Long startedAt;
+	/** Total time the race clock was paused (server locked) before the current pause. */
+	public long pausedMs;
+	/** When the current pause began, null while the clock runs. */
+	public Long pausedAt;
 	/** Lowercase names of players whose advancements are mirrored from their team on join. */
 	public Set<String> knownPlayers = new HashSet<>();
 	public Map<String, TeamProgress> teams = new LinkedHashMap<>();
@@ -29,6 +33,8 @@ public class RaceState {
 
 	public static class TeamProgress {
 		public Long finishedAt;
+		/** Race time (pauses excluded) at which the team finished, null if the race was not started. */
+		public Long finishedIn;
 		/** advancement id -> criterion name -> who earned it and when. */
 		public Map<String, Map<String, Earned>> criteria = new LinkedHashMap<>();
 
@@ -43,6 +49,45 @@ public class RaceState {
 	}
 
 	public record Earned(String by, long at) {
+	}
+
+	/** Race time at {@code now}, excluding pauses, or null if the race has not started. */
+	public Long elapsed(long now) {
+		if (startedAt == null) {
+			return null;
+		}
+		long end = pausedAt == null ? now : pausedAt;
+		return Math.max(0, end - startedAt - pausedMs);
+	}
+
+	public boolean isPaused() {
+		return pausedAt != null;
+	}
+
+	/** Stops the clock. Does nothing if the race has not started or is already paused. */
+	public void pause(long now) {
+		if (startedAt != null && pausedAt == null) {
+			pausedAt = now;
+		}
+	}
+
+	/** Restarts the clock. Does nothing if it is not paused. */
+	public void resume(long now) {
+		if (pausedAt != null) {
+			pausedMs += Math.max(0, now - pausedAt);
+			pausedAt = null;
+		}
+	}
+
+	/** Race time a team finished in. Older saves have no finishedIn, so fall back to wall time. */
+	public Long finishTime(TeamProgress team) {
+		if (team.finishedIn != null) {
+			return team.finishedIn;
+		}
+		if (team.finishedAt != null && startedAt != null) {
+			return Math.max(0, team.finishedAt - startedAt);
+		}
+		return null;
 	}
 
 	public TeamProgress team(String id) {

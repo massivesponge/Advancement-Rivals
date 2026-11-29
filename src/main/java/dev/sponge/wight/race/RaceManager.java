@@ -56,6 +56,11 @@ public class RaceManager {
 		this.config = config;
 		this.stateFile = server.getWorldPath(LevelResource.ROOT).resolve("wight").resolve("race.json");
 		this.state = RaceState.load(stateFile);
+		if (isLocked() && !state.isPaused() && state.startedAt != null) {
+			// Saves from before locks paused the clock: stop it from now on.
+			state.pause(System.currentTimeMillis());
+			stateDirty = true;
+		}
 		this.catalog = Catalog.build(server.getAdvancements().tree(), config);
 		applyScoreboardTeams();
 		Wight.LOGGER.info("Tracking {} advancements across {} teams", catalog.total(), config.teams.size());
@@ -148,6 +153,7 @@ public class RaceManager {
 				progress.criteria.remove(holder.id().toString());
 			}
 			progress.finishedAt = null;
+			progress.finishedIn = null;
 			changed();
 			pushToTeam(team.get(), holder, criterion, false);
 		}
@@ -264,9 +270,20 @@ public class RaceManager {
 	// ---- race control ----
 
 	public void start() {
-		state.startedAt = System.currentTimeMillis();
+		long now = System.currentTimeMillis();
+		state.startedAt = now;
+		state.pausedMs = 0;
+		state.pausedAt = null;
+		if (isLocked()) {
+			state.pause(now);
+		}
 		changed();
 		broadcast(Component.literal("The advancement race has started!").withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD));
+	}
+
+	/** Current race time with pauses excluded, null before /wight start. */
+	public @Nullable Long elapsed() {
+		return state.elapsed(System.currentTimeMillis());
 	}
 
 	// ---- session lock ----
@@ -277,9 +294,13 @@ public class RaceManager {
 		return state.lockMessage != null;
 	}
 
-	/** Refuses new logins from non-ops and kicks non-ops who are online. Returns how many were kicked. */
+	/**
+	 * Pauses the race clock, refuses new logins from non-ops and kicks non-ops who are online.
+	 * Returns how many were kicked.
+	 */
 	public int lock(String message) {
 		state.lockMessage = message == null || message.isBlank() ? DEFAULT_LOCK_MESSAGE : message.trim();
+		state.pause(System.currentTimeMillis());
 		changed();
 		save();
 		Component reason = lockReason();
@@ -293,8 +314,10 @@ public class RaceManager {
 		return kicked;
 	}
 
+	/** Lets players join again and resumes the race clock. */
 	public void unlock() {
 		state.lockMessage = null;
+		state.resume(System.currentTimeMillis());
 		changed();
 		save();
 	}
@@ -314,6 +337,8 @@ public class RaceManager {
 	/** Clears all team progress and revokes shared advancements from every team member. */
 	public void reset() {
 		state.startedAt = null;
+		state.pausedMs = 0;
+		state.pausedAt = null;
 		state.teams.clear();
 		state.knownPlayers.clear();
 		for (TeamConfig team : config.teams) {
@@ -333,8 +358,9 @@ public class RaceManager {
 			return;
 		}
 		progress.finishedAt = System.currentTimeMillis();
+		progress.finishedIn = state.elapsed(progress.finishedAt);
 		changed();
-		String time = state.startedAt == null ? "" : " in " + formatDuration(progress.finishedAt - state.startedAt);
+		String time = progress.finishedIn == null ? "" : " in " + formatDuration(progress.finishedIn);
 		Component title = Component.literal(team.name).withStyle(s -> s.withColor(teamColor(team).textColor()).withBold(true));
 		broadcast(Component.empty().append(title).append(Component.literal(" completed all advancements" + time + "!").withStyle(ChatFormatting.GOLD)));
 		server.getPlayerList().broadcastAll(new ClientboundSetTitleTextPacket(title));

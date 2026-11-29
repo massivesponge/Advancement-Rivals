@@ -47,7 +47,9 @@ This assumes you already have a Fabric 26.3 server (loader 0.20.1+, Java 25).
    the config and restart.
 
 6. **Start the race.** Once everyone is ready, run `/wight start`. This starts
-   the timer that is used for the finish times.
+   the timer that is used for the finish times. The timer is paused while the
+   server is locked (`/wight lock`), so lock before stopping the server between
+   play sessions and unlock when the next one starts.
 
 7. **Share the web UI.** Give each team the URL `http://<server-address>:<port>/`
    (the same address and port they use to connect in Minecraft, e.g.
@@ -107,8 +109,8 @@ All commands except the GUI ones (`/progress`, `/wight`) also work from the serv
 | `/progress` or `/wight` | ops | Open the progress GUI (shows every team's full progress) |
 | `/wight start` | ops | Start the race timer |
 | `/wight reset confirm` | ops | Clear all team progress and revoke shared advancements from every team member (offline players are reset when they join) |
-| `/wight lock [message]` | ops | End the play session: kick all non-ops and refuse their logins with `message` until unlocked. Survives restarts; the web UI stays up |
-| `/wight unlock` | ops | Start the play session: let players join again |
+| `/wight lock [message]` | ops | End the play session: pause the race timer, kick all non-ops and refuse their logins with `message` until unlocked. Survives restarts; the web UI stays up |
+| `/wight unlock` | ops | Start the play session: resume the race timer and let players join again |
 | `/wight reload` | ops | Reload `config/wight.json` (web settings need a restart) |
 
 ## How sharing works
