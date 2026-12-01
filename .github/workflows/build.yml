@@ -1,0 +1,56 @@
+# Builds on every push/PR (jar available as a workflow artifact).
+# Pushing a tag like v1.0.0 also creates a GitHub Release with the jar attached.
+name: build
+
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write # needed to create releases on tag pushes
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Validate Gradle wrapper
+        uses: gradle/actions/wrapper-validation@v6
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Check tag matches mod version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          mod_version=$(grep -E '^version=' gradle.properties | cut -d= -f2)
+          tag_version="${GITHUB_REF_NAME#v}"
+          if [ "$mod_version" != "$tag_version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match version=$mod_version in gradle.properties"
+            exit 1
+          fi
+
+      - name: Build
+        run: ./gradlew build
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: advancement-rivals
+          path: build/libs/*.jar
+
+      - name: Create release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v3
+        with:
+          files: build/libs/*.jar
+          generate_release_notes: true
