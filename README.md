@@ -185,5 +185,7 @@ from `src/main/resources/web`, and has commands for testing without a client:
 - `/rtest join <name>` and `/rtest leave <name>`: mock players
 - `/rtest fill`: mock players for every configured team member
 
+Inspired by [AATool](https://github.com/DarwinBaker/AATool) by Darwin Baker.
+
 The web font is [Monocraft](https://github.com/IdreesInc/Monocraft) (OFL 1.1,
 see `src/main/resources/web/Monocraft-LICENSE.txt`).
