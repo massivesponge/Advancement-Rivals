@@ -31,7 +31,9 @@ public class WebHandler extends SimpleChannelInboundHandler<FullHttpRequest> {
 		"/index.html", "index.html",
 		"/style.css", "style.css",
 		"/app.js", "app.js",
-		"/Monocraft.ttf", "Monocraft.ttf"
+		"/Monocraft.ttf", "Monocraft.ttf",
+		"/favicon.png", "favicon.png",
+		"/favicon.ico", "favicon.png"
 	);
 	private static final Map<String, byte[]> STATIC_CACHE = new ConcurrentHashMap<>();
 
@@ -177,6 +179,9 @@ public class WebHandler extends SimpleChannelInboundHandler<FullHttpRequest> {
 		}
 		if (file.endsWith(".ttf")) {
 			return "font/ttf";
+		}
+		if (file.endsWith(".png")) {
+			return "image/png";
 		}
 		return "application/octet-stream";
 	}

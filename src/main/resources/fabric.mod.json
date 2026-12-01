@@ -6,6 +6,7 @@
 	"description": "Server-side team race to 100% advancements. Teammates share advancement progress (including Adventuring Time, Monsters Hunted and other progressive ones), with a live web page and standings in chat. Configurable teams, colors and privacy between teams.",
 	"authors": ["sponge"],
 	"license": "MIT",
+	"icon": "assets/advancement_rivals/icon.png",
 	"environment": "server",
 	"entrypoints": {
 		"main": ["dev.sponge.rivals.AdvancementRivals"]
