@@ -1,13 +1,7 @@
 package dev.sponge.rivals.testmod;
 
 import com.mojang.authlib.GameProfile;
-import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
-import dev.sponge.rivals.gui.ProgressMenu;
-import net.minecraft.core.component.DataComponents;
-import net.minecraft.world.inventory.ContainerInput;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.component.ItemLore;
 import io.netty.channel.embedded.EmbeddedChannel;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
@@ -21,7 +15,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
 
-/** /rtest join|leave <name>: mock players with a real PlayerList entry, for testing without a client. */
+/** /rtest join|leave <name>, /rtest fill: mock players with a real PlayerList entry, for testing without a client. */
 public class RivalsTestMod implements ModInitializer {
 	@Override
 	public void onInitialize() {
@@ -33,36 +27,6 @@ public class RivalsTestMod implements ModInitializer {
 					ctx.getSource().sendSuccess(() -> Component.literal("joined " + name), false);
 					return 1;
 				})))
-				.then(Commands.literal("menu").then(Commands.argument("name", StringArgumentType.word())
-					.then(Commands.argument("click", IntegerArgumentType.integer(-1, 53)).executes(ctx -> {
-						try {
-						ServerPlayer player = ctx.getSource().getServer().getPlayerList().getPlayerByName(StringArgumentType.getString(ctx, "name"));
-						int click = IntegerArgumentType.getInteger(ctx, "click");
-						if (click < 0 || !(player.containerMenu instanceof ProgressMenu)) {
-							ProgressMenu.open(player, dev.sponge.rivals.AdvancementRivals.race());
-						} else {
-							player.containerMenu.clicked(click, 0, ContainerInput.PICKUP, player);
-						}
-						StringBuilder out = new StringBuilder();
-						for (int i = 0; i < 54; i++) {
-							ItemStack stack = player.containerMenu.getSlot(i).getItem();
-							if (stack.isEmpty() || stack.getItem().toString().contains("glass_pane")) {
-								continue;
-							}
-							out.append(i).append(' ').append(stack.getItem()).append(" \"").append(stack.getHoverName().getString()).append('"');
-							ItemLore lore = stack.get(DataComponents.LORE);
-							if (lore != null) {
-								out.append(" | ").append(String.join(" / ", lore.lines().stream().map(Component::getString).toList()));
-							}
-							out.append('\n');
-						}
-						ctx.getSource().sendSuccess(() -> Component.literal(out.toString()), false);
-						return 1;
-					} catch (Throwable t) {
-						t.printStackTrace();
-						throw t;
-					}
-					}))))
 				.then(Commands.literal("fill").executes(ctx -> {
 					MinecraftServer server = ctx.getSource().getServer();
 					var race = dev.sponge.rivals.AdvancementRivals.race();

@@ -6,11 +6,11 @@ import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.suggestion.SuggestionProvider;
 import dev.sponge.rivals.config.RivalsConfig;
 import dev.sponge.rivals.config.RivalsConfig.TeamConfig;
-import dev.sponge.rivals.gui.ProgressMenu;
 import dev.sponge.rivals.race.RaceManager;
 import dev.sponge.rivals.race.Viewer;
 import dev.sponge.rivals.web.WebServer;
 import java.io.IOException;
+import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -40,7 +40,6 @@ public class AdvancementRivals implements ModInitializer {
 	public static final String MOD_ID = "advancement_rivals";
 	public static final String COMMAND = "rivals";
 	public static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
-	private static final int MENU_REFRESH_TICKS = 20;
 	private static final Predicate<CommandSourceStack> OPS = Commands.hasPermission(Commands.LEVEL_GAMEMASTERS);
 	private static final String NOT_RUNNING = "Advancement Rivals is not running, check the server log";
 
@@ -117,13 +116,6 @@ public class AdvancementRivals implements ModInitializer {
 		ticks++;
 		race.tick(ticks);
 		WebServer.tick(race, ticks);
-		if (ticks % MENU_REFRESH_TICKS == 0) {
-			for (ServerPlayer player : server.getPlayerList().getPlayers()) {
-				if (player.containerMenu instanceof ProgressMenu menu) {
-					menu.refreshIfChanged();
-				}
-			}
-		}
 	}
 
 	// ---- commands ----
@@ -133,7 +125,7 @@ public class AdvancementRivals implements ModInitializer {
 
 	private static void registerCommands(CommandDispatcher<CommandSourceStack> dispatcher) {
 		dispatcher.register(Commands.literal(COMMAND)
-			.executes(AdvancementRivals::openMenu)
+			.executes(AdvancementRivals::showStandings)
 			.then(Commands.literal("teams").executes(AdvancementRivals::listTeams))
 			.then(Commands.literal("join")
 				.then(Commands.argument("team", StringArgumentType.word()).suggests(TEAM_IDS)
@@ -217,20 +209,61 @@ public class AdvancementRivals implements ModInitializer {
 		return "Server locked, only ops can join (kicked " + kicked + " player" + (kicked == 1 ? "" : "s") + ")";
 	}
 
-	private static int openMenu(CommandContext<CommandSourceStack> ctx) {
-		ServerPlayer player = ctx.getSource().getPlayer();
+	/** Standings in chat: each team's count as far as privacy allows, the race time and the web link. */
+	private static int showStandings(CommandContext<CommandSourceStack> ctx) {
 		if (race == null) {
 			ctx.getSource().sendFailure(Component.literal(NOT_RUNNING));
 			return 0;
 		}
-		if (player == null) {
-			return listTeams(ctx);
+		Viewer viewer = viewerOf(ctx.getSource());
+		int total = race.catalog().total();
+		MutableComponent out = Component.literal(race.config().web.title).withStyle(ChatFormatting.GOLD);
+		Long elapsed = race.elapsed();
+		String time = elapsed == null ? "not started" : RaceManager.formatDuration(elapsed) + (race.state().isPaused() ? " (paused)" : "");
+		out.append(Component.literal("  " + time).withStyle(ChatFormatting.GRAY));
+		for (TeamConfig team : race.config().teams) {
+			out.append(Component.literal("\n" + team.name + ": ").withStyle(s -> s.withColor(team.rgb())));
+			if (!race.visibility(viewer, team).showsCount()) {
+				out.append(Component.literal("?/" + total).withStyle(ChatFormatting.DARK_GRAY));
+				continue;
+			}
+			int done = race.doneCount(team.id);
+			int percent = total == 0 ? 0 : done * 100 / total;
+			out.append(Component.literal(done + "/" + total + " (" + percent + "%)").withStyle(ChatFormatting.WHITE));
+			Long finishedIn = race.state().finishTime(race.progress(team.id));
+			if (race.progress(team.id).finishedAt != null) {
+				out.append(Component.literal(finishedIn == null ? " finished" : " finished in " + RaceManager.formatDuration(finishedIn)).withStyle(ChatFormatting.GOLD));
+			}
 		}
-		if (race.config().opsOnlyMenu() && !OPS.test(ctx.getSource())) {
-			ctx.getSource().sendFailure(Component.literal("The progress menu is only available to ops. Try /" + COMMAND + " teams"));
-			return 0;
+		Component link = webLink(race);
+		if (link != null) {
+			out.append(Component.literal("\nLive progress: ").withStyle(ChatFormatting.GRAY)).append(link);
 		}
-		return ProgressMenu.open(player, race) ? 1 : 0;
+		ctx.getSource().sendSystemMessage(out);
+		return 1;
+	}
+
+	/** Console and command blocks see everything, like an organizer. */
+	private static Viewer viewerOf(CommandSourceStack source) {
+		ServerPlayer player = source.getPlayer();
+		return player == null ? Viewer.ORGANIZER : race.viewerOf(player);
+	}
+
+	/** Clickable web UI address if web.url is set, otherwise a hint with the port. Null if the web UI is off. */
+	private static @Nullable Component webLink(RaceManager race) {
+		RivalsConfig.WebConfig web = race.config().web;
+		if (!web.enabled) {
+			return null;
+		}
+		if (!web.url.isBlank()) {
+			return Component.literal(web.url).withStyle(s -> s
+				.withColor(ChatFormatting.AQUA)
+				.withUnderlined(true)
+				.withClickEvent(new ClickEvent.OpenUrl(URI.create(web.url.trim())))
+				.withHoverEvent(new HoverEvent.ShowText(Component.literal("Open in browser"))));
+		}
+		int port = web.isShared() ? race.server().getPort() : web.port;
+		return Component.literal("http://<server address>:" + port + "/").withStyle(ChatFormatting.AQUA);
 	}
 
 	private static int listTeams(CommandContext<CommandSourceStack> ctx) {
@@ -240,7 +273,7 @@ public class AdvancementRivals implements ModInitializer {
 		}
 		RivalsConfig config = race.config();
 		ServerPlayer self = ctx.getSource().getPlayer();
-		Viewer viewer = self == null ? Viewer.ORGANIZER : race.viewerOf(self);
+		Viewer viewer = viewerOf(ctx.getSource());
 		MutableComponent out = Component.literal("Teams").withStyle(ChatFormatting.GOLD);
 		for (TeamConfig team : config.teams) {
 			String size = config.maxTeamSize > 0 ? team.players.size() + "/" + config.maxTeamSize : String.valueOf(team.players.size());
@@ -277,11 +310,10 @@ public class AdvancementRivals implements ModInitializer {
 		ctx.getSource().sendSystemMessage(Component.literal("Web UI password for ")
 			.append(Component.literal(team.name).withStyle(s -> s.withColor(team.rgb())))
 			.append(": ").append(password));
-		RivalsConfig.WebConfig web = race.config().web;
-		if (web.enabled) {
-			int port = web.isShared() ? race.server().getPort() : web.port;
-			ctx.getSource().sendSystemMessage(Component.literal("Open http://<server address>:" + port + "/ in a browser. Only share the password with your team.")
-				.withStyle(ChatFormatting.GRAY));
+		Component link = webLink(race);
+		if (link != null) {
+			ctx.getSource().sendSystemMessage(Component.literal("Log in at ").withStyle(ChatFormatting.GRAY).append(link)
+				.append(Component.literal(". Only share the password with your team.").withStyle(ChatFormatting.GRAY)));
 		}
 		return 1;
 	}

@@ -9,10 +9,10 @@ Server-side Fabric mod for Minecraft 26.3: teams race each other to 100% advance
   a team themselves (`/rivals join`) or ops assign them.
 - Configurable privacy: decide how much teams (and spectators) see of each
   other, from everything down to just the team name. Applies to the web page,
-  the in-game menu and the chat announcements.
+  `/rivals` and the chat announcements.
 - A live progress page in the browser, served on the Minecraft port. Each team
   logs in with its own password; optional spectator and organizer logins.
-- An in-game chest menu with `/rivals`.
+- Standings in chat with `/rivals`, with a link to the web page.
 - Vanilla clients. Only the server needs the mod (plus Fabric API).
 
 ## Quick start
@@ -43,7 +43,8 @@ This assumes you already have a Fabric 26.3 server (loader 0.20.1+, Java 25).
 
 5. **Share the web UI.** The URL is `http://<server-address>:<port>/`, the same
    address and port players use to connect, e.g. `http://play.example.com:25565/`.
-   Each player can see their team's password with `/rivals password`.
+   Put it in `web.url` so `/rivals` shows it as a clickable link. Each player
+   can see their team's password with `/rivals password`.
 
 **Tip:** use a fresh world. The first time a player joins a team, all the
 progress they already have is merged into their team's progress. If players
@@ -66,14 +67,13 @@ defaults when the config is loaded.
   "lockTeamsOnStart": true,
   "privacy": {"otherTeams": "completed", "spectators": "summary"},
   "web": {
-    "enabled": true, "mode": "shared", "port": 8080,
+    "enabled": true, "mode": "shared", "port": 8080, "url": "http://play.example.com:25565/",
     "title": "Advancement Rivals", "organizerPassword": "", "downloadTextures": true
   },
   "namespaces": ["minecraft"],
   "exclude": [],
   "shareRewards": false,
   "scoreboardTeams": true,
-  "menuAccess": "everyone",
   "lockMessage": "The play session is over, see you next time!"
 }
 ```
@@ -92,6 +92,7 @@ defaults when the config is loaded.
 | `privacy.spectators` | `summary` | What players without a team, and web visitors who choose "Spectate", see of every team. `hidden` also turns the spectator web login off. |
 | `web.enabled` | `true` | Serve the web UI. |
 | `web.mode` | `shared` | `shared`: web UI on the Minecraft port. `dedicated`: own port `web.port`. |
+| `web.url` | empty | Address players open in the browser. Shown as a clickable link by `/rivals` and `/rivals password`. Empty shows `http://<server address>:<port>/` instead. |
 | `web.title` | `Advancement Rivals` | Page title of the web UI. |
 | `web.organizerPassword` | empty | Optional web login that sees every team in full, for organizers or a stream. Empty disables it. |
 | `web.downloadTextures` | `true` | Download the client jar from Mojang once (into `advancement_rivals-cache/`) for item icons. |
@@ -99,7 +100,6 @@ defaults when the config is loaded.
 | `exclude` | `[]` | Advancement ids left out of the race (not shared, not counted). A trailing `*` matches a prefix, e.g. `"minecraft:end/*"`. |
 | `shareRewards` | `false` | Also give advancement XP/loot rewards to teammates (default: only the earner). |
 | `scoreboardTeams` | `true` | Create vanilla teams `rivals_<id>` so names are colored in chat and tab. |
-| `menuAccess` | `everyone` | Who can open the `/rivals` menu: `everyone` (privacy applies) or `ops`. |
 | `lockMessage` | | Kick message for `/rivals lock` without a message. |
 
 Changes to `web.enabled`, `web.mode`, `web.port` and `web.downloadTextures`
@@ -114,7 +114,7 @@ on who they are:
 |---|---|
 | Team member (in game or web) | `privacy.otherTeams` |
 | Player without a team, web "Spectate" | `privacy.spectators` |
-| Op without a team, web "Organizer" login | `full` |
+| Op without a team, server console, web "Organizer" login | `full` |
 
 Ops who are on a team are treated like any other team member.
 
@@ -146,7 +146,7 @@ open `web.port`.
 
 | Command | Who | What |
 |---|---|---|
-| `/rivals` | everyone (see `menuAccess`) | Open the progress menu. From the console: list teams |
+| `/rivals` | everyone | Standings in chat (as far as privacy allows), race time and the web UI link |
 | `/rivals teams` | everyone | List teams, sizes and members |
 | `/rivals join <team>` | players | Join a team (if `playersChooseTeams`, respects `maxTeamSize` and `lockTeamsOnStart`) |
 | `/rivals leave` | players | Leave your team |
@@ -183,7 +183,6 @@ from `src/main/resources/web`, and has commands for testing without a client:
 
 - `/rtest join <name>` and `/rtest leave <name>`: mock players
 - `/rtest fill`: mock players for every configured team member
-- `/rtest menu <name> <slot>`: open the menu (`-1`) or click a slot, and print its contents
 
 The web font is [Monocraft](https://github.com/IdreesInc/Monocraft) (OFL 1.1,
 see `src/main/resources/web/Monocraft-LICENSE.txt`).

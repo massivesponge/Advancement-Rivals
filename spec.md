@@ -41,5 +41,7 @@ the web interface should match minecraft style, and the GUI should be like an in
 - Colors: vanilla names or `#RRGGBB` (nearest vanilla color for scoreboard teams).
 - Privacy levels `full` / `completed` / `summary` / `hidden` for other teams and for
   spectators; own team and organizers (ops without a team, web organizer login) see everything.
-  Applied to web UI, in-game menu and chat announcements.
-- `/rivals` menu open to everyone by default (`menuAccess`), with privacy applied.
+  Applied to web UI, `/rivals` and chat announcements.
+- The in-game chest GUI was dropped: vanilla's advancement screen already shows the
+  team's shared progress, and the web UI does the rest. `/rivals` prints the standings
+  in chat with a link to the web UI (`web.url`).

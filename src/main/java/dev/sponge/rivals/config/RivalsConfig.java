@@ -6,6 +6,8 @@ import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
 import com.google.gson.annotations.SerializedName;
 import java.io.IOException;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -49,8 +51,6 @@ public class RivalsConfig {
 	public boolean shareRewards = false;
 	/** Create vanilla scoreboard teams so names are colored in chat and tab list. */
 	public boolean scoreboardTeams = true;
-	/** Who may open the in-game progress menu with /rivals: "everyone" (privacy rules apply) or "ops". */
-	public String menuAccess = "everyone";
 	/** Kick message for /rivals lock without a message. */
 	public String lockMessage = "The play session is over, see you next time!";
 
@@ -78,7 +78,7 @@ public class RivalsConfig {
 			return attempt != null && password.equalsIgnoreCase(attempt.trim());
 		}
 
-		/** RGB used in chat, the menu and the web UI. */
+		/** RGB used in chat and the web UI. */
 		public int rgb() {
 			if (HEX_COLOR.matcher(color).matches()) {
 				return Integer.parseInt(color.substring(1), 16);
@@ -139,7 +139,7 @@ public class RivalsConfig {
 	}
 
 	public static class PrivacyConfig {
-		/** What a team member sees of the other teams (web UI, menu and chat announcements). */
+		/** What a team member sees of the other teams (web UI, /rivals and chat announcements). */
 		public Visibility otherTeams = Visibility.COMPLETED;
 		/**
 		 * What players without a team and web visitors who pick "Spectate" see of every team.
@@ -154,6 +154,8 @@ public class RivalsConfig {
 		public String mode = "shared";
 		/** Only used in dedicated mode. */
 		public int port = 8080;
+		/** Address players open in the browser, e.g. "http://play.example.com:25565/". Shown as a link in chat; empty to show a generic hint. */
+		public String url = "";
 		/** Page title of the web UI. */
 		public String title = "Advancement Rivals";
 		/** Optional web login that sees every team in full, e.g. for organizers or a stream. Empty disables it. */
@@ -193,10 +195,6 @@ public class RivalsConfig {
 			}
 		}
 		return false;
-	}
-
-	public boolean opsOnlyMenu() {
-		return "ops".equalsIgnoreCase(menuAccess);
 	}
 
 	/**
@@ -253,6 +251,17 @@ public class RivalsConfig {
 		if (web.title == null || web.title.isBlank()) {
 			web.title = defaults.web.title;
 		}
+		web.url = web.url == null ? "" : web.url.trim();
+		if (!web.url.isEmpty()) {
+			try {
+				URI uri = new URI(web.url);
+				if (!"http".equals(uri.getScheme()) && !"https".equals(uri.getScheme())) {
+					throw new URISyntaxException(web.url, "must start with http:// or https://");
+				}
+			} catch (URISyntaxException e) {
+				throw new IOException("web.url is not a valid address: " + e.getMessage());
+			}
+		}
 		if (web.organizerPassword == null) {
 			web.organizerPassword = "";
 		}
@@ -261,9 +270,6 @@ public class RivalsConfig {
 		}
 		if (exclude == null) {
 			exclude = new ArrayList<>();
-		}
-		if (menuAccess == null || !(menuAccess.equalsIgnoreCase("everyone") || menuAccess.equalsIgnoreCase("ops"))) {
-			throw new IOException("menuAccess must be \"everyone\" or \"ops\"");
 		}
 		if (lockMessage == null || lockMessage.isBlank()) {
 			lockMessage = defaults.lockMessage;
