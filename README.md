@@ -15,6 +15,8 @@ Server-side Fabric mod for Minecraft 26.3: teams race each other to 100% advance
 - Standings in chat with `/rivals`, with a link to the web page.
 - Vanilla clients. Only the server needs the mod (plus Fabric API).
 
+![Web UI: team standings and advancements per category](docs/screenshots/overview.png)
+
 ## Quick start
 
 This assumes you already have a Fabric 26.3 server (loader 0.20.1+, Java 25).
@@ -136,6 +138,18 @@ Open `http://<server-address>:<minecraft-port>/`, e.g. `http://play.example.com:
 
 Pick your team and enter its password, use the organizer login, or click
 "Spectate" (if `privacy.spectators` isn't `hidden`). The browser remembers the login.
+
+![Login](docs/screenshots/login.png)
+
+The page shows each team's progress, every advancement per category (hover
+for who earned it and when), the progressive advancements with their
+criteria, and a feed of recent advancements. It updates live.
+
+![Progressive advancements and recent feed](docs/screenshots/progress.png)
+
+These screenshots show the Red Team's view with `privacy.otherTeams` set to
+`completed`: the other teams' completed advancements are visible, but not
+their partial progress (`?`).
 
 In `shared` mode the first bytes of each new connection are checked: HTTP
 requests go to the web UI, everything else goes to Minecraft untouched. This
