@@ -1,5 +1,7 @@
 # Builds on every push/PR (jar available as a workflow artifact).
-# Pushing a tag like v1.0.0 also creates a GitHub Release with the jar attached.
+# Pushing a tag like v1.0.0 also creates a GitHub Release with the jar attached
+# and, if the MODRINTH_PROJECT_ID variable is set, uploads it to Modrinth
+# (needs the MODRINTH_TOKEN secret).
 name: build
 
 on:
@@ -54,3 +56,30 @@ jobs:
         with:
           files: build/libs/*.jar
           generate_release_notes: true
+
+      - name: Read release notes
+        id: notes
+        if: startsWith(github.ref, 'refs/tags/v') && vars.MODRINTH_PROJECT_ID != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo 'body<<EOF_NOTES'
+            gh release view "$GITHUB_REF_NAME" --json body -q .body
+            echo 'EOF_NOTES'
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Publish to Modrinth
+        if: startsWith(github.ref, 'refs/tags/v') && vars.MODRINTH_PROJECT_ID != ''
+        uses: Kira-NT/mc-publish@v3.3.2
+        with:
+          modrinth-id: ${{ vars.MODRINTH_PROJECT_ID }}
+          modrinth-token: ${{ secrets.MODRINTH_TOKEN }}
+          files: build/libs/*.jar
+          name: Advancement Rivals ${{ github.ref_name }}
+          version-type: release
+          changelog: ${{ steps.notes.outputs.body }}
+          loaders: fabric
+          game-versions: '26.3'
+          environment: server
+          dependencies: fabric-api(required)
