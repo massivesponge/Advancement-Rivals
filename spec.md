@@ -31,3 +31,15 @@ the web interface should match minecraft style, and the GUI should be like an in
   be shipped, so icons are extracted from the client jar or replaced with our own.
 - In-game GUI: server-side chest GUI (e.g. Patbox `sgui`) opened via `/progress`,
   item icons with progress in lore, paged.
+
+## Release generalisation (Advancement Rivals)
+
+- Renamed from Wight to Advancement Rivals (mod id `advancement_rivals`, command `/rivals`).
+  Old `config/wight.json` and `<world>/wight/race.json` are picked up once if the new files don't exist.
+- Any number of teams, `maxTeamSize`, players can join/leave teams with commands
+  (`playersChooseTeams`, `lockTeamsOnStart`); changes are written back to the config.
+- Colors: vanilla names or `#RRGGBB` (nearest vanilla color for scoreboard teams).
+- Privacy levels `full` / `completed` / `summary` / `hidden` for other teams and for
+  spectators; own team and organizers (ops without a team, web organizer login) see everything.
+  Applied to web UI, in-game menu and chat announcements.
+- `/rivals` menu open to everyone by default (`menuAccess`), with privacy applied.

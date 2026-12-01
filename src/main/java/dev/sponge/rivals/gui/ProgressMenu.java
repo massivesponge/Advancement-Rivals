@@ -1,10 +1,13 @@
-package dev.sponge.wight.gui;
+package dev.sponge.rivals.gui;
 
-import dev.sponge.wight.config.WightConfig.TeamConfig;
-import dev.sponge.wight.race.Catalog;
-import dev.sponge.wight.race.RaceManager;
-import dev.sponge.wight.race.RaceState.Earned;
-import dev.sponge.wight.race.RaceState.TeamProgress;
+import dev.sponge.rivals.AdvancementRivals;
+import dev.sponge.rivals.config.RivalsConfig.TeamConfig;
+import dev.sponge.rivals.config.RivalsConfig.Visibility;
+import dev.sponge.rivals.race.Catalog;
+import dev.sponge.rivals.race.RaceManager;
+import dev.sponge.rivals.race.RaceState.Earned;
+import dev.sponge.rivals.race.RaceState.TeamProgress;
+import dev.sponge.rivals.race.Viewer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -25,7 +28,6 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.ItemLore;
 import net.minecraft.world.item.component.TooltipDisplay;
-import net.minecraft.world.scores.TeamColor;
 
 /**
  * Read-only six row chest showing a team's advancements.
@@ -45,26 +47,43 @@ public class ProgressMenu extends ChestMenu {
 
 	private final RaceManager race;
 	private final SimpleContainer container;
-	private int teamIndex;
+	private final Viewer viewer;
+	private String teamId;
 	private int category;
 	private int page;
 	private long renderedVersion = -1;
 
-	private ProgressMenu(int containerId, Inventory inventory, SimpleContainer container, RaceManager race, int teamIndex) {
+	private ProgressMenu(int containerId, Inventory inventory, SimpleContainer container, RaceManager race, Viewer viewer, String teamId) {
 		super(MenuType.GENERIC_9x6, containerId, inventory, container, ROWS);
 		this.race = race;
 		this.container = container;
-		this.teamIndex = teamIndex;
+		this.viewer = viewer;
+		this.teamId = teamId;
 		render();
 	}
 
-	public static void open(ServerPlayer player, RaceManager race) {
-		List<TeamConfig> teams = race.config().teams;
-		int teamIndex = race.teamOf(player).map(teams::indexOf).orElse(0);
+	/**
+	 * Opens the menu on the player's own team, or the first team they may look at. Returns false
+	 * (and tells the player) if the privacy settings do not let them see any team's advancements.
+	 */
+	public static boolean open(ServerPlayer player, RaceManager race) {
+		Viewer viewer = race.viewerOf(player);
+		List<TeamConfig> teams = viewableTeams(race, viewer);
+		if (teams.isEmpty()) {
+			player.sendSystemMessage(Component.literal("Team progress is private. Try /" + AdvancementRivals.COMMAND + " teams").withStyle(ChatFormatting.RED));
+			return false;
+		}
+		String teamId = race.teamOf(player).map(t -> t.id).orElse(teams.getFirst().id);
 		player.openMenu(new SimpleMenuProvider(
-			(id, inventory, p) -> new ProgressMenu(id, inventory, new SimpleContainer(ROWS * 9), race, teamIndex),
-			Component.literal("Advancement Race")
+			(id, inventory, p) -> new ProgressMenu(id, inventory, new SimpleContainer(ROWS * 9), race, viewer, teamId),
+			Component.literal("Advancement Rivals")
 		));
+		return true;
+	}
+
+	/** Teams whose advancement list the viewer may browse. */
+	private static List<TeamConfig> viewableTeams(RaceManager race, Viewer viewer) {
+		return race.config().teams.stream().filter(t -> race.visibility(viewer, t).showsCompleted()).toList();
 	}
 
 	// ---- interaction: the menu is read-only, clicks only navigate ----
@@ -93,7 +112,8 @@ public class ProgressMenu extends ChestMenu {
 			category = slot;
 			page = 0;
 		} else if (slot == TEAM_SLOT) {
-			teamIndex = (teamIndex + 1) % race.config().teams.size();
+			List<TeamConfig> teams = viewableTeams(race, viewer);
+			teamId = teams.get((teams.indexOf(team()) + 1) % teams.size()).id;
 		} else if (slot == PREV_SLOT && page > 0) {
 			page--;
 		} else if (slot == NEXT_SLOT && page < pageCount() - 1) {
@@ -106,10 +126,12 @@ public class ProgressMenu extends ChestMenu {
 
 	// ---- rendering ----
 
+	/** The team being shown. Falls back to the first viewable team if config or privacy changed. */
 	private TeamConfig team() {
-		List<TeamConfig> teams = race.config().teams;
-		teamIndex = Math.floorMod(teamIndex, teams.size());
-		return teams.get(teamIndex);
+		List<TeamConfig> teams = viewableTeams(race, viewer);
+		return teams.stream().filter(t -> t.id.equals(teamId)).findFirst()
+			.or(() -> teams.stream().findFirst())
+			.orElse(race.config().teams.getFirst());
 	}
 
 	private List<Catalog.Entry> entries() {
@@ -136,6 +158,7 @@ public class ProgressMenu extends ChestMenu {
 		renderedVersion = race.version();
 		container.clearContent();
 		TeamConfig team = team();
+		teamId = team.id;
 		TeamProgress progress = race.progress(team.id);
 		List<Catalog.Category> categories = race.catalog().categories();
 
@@ -183,7 +206,7 @@ public class ProgressMenu extends ChestMenu {
 		} else {
 			lore.add(plain("Not done", ChatFormatting.RED));
 		}
-		if (entry.isProgressive()) {
+		if (entry.isProgressive() && race.visibility(viewer, team).showsCriteria()) {
 			lore.add(plain("Progress: " + entry.count(earned::containsKey) + "/" + entry.total(), ChatFormatting.YELLOW));
 			if (!done) {
 				List<String> missing = entry.missing(earned::containsKey);
@@ -201,10 +224,14 @@ public class ProgressMenu extends ChestMenu {
 			if (other == team) {
 				continue;
 			}
+			Visibility visibility = race.visibility(viewer, other);
+			if (!visibility.showsCompleted()) {
+				continue;
+			}
 			Map<String, Earned> otherEarned = race.progress(other.id).earnedFor(entry.id());
 			String status = entry.isDone(otherEarned::containsKey) ? "done"
-				: entry.isProgressive() ? entry.count(otherEarned::containsKey) + "/" + entry.total() : "not done";
-			lore.add(plain(other.name + ": " + status, RaceManager.teamColor(other)));
+				: entry.isProgressive() && visibility.showsCriteria() ? entry.count(otherEarned::containsKey) + "/" + entry.total() : "not done";
+			lore.add(plain(other.name + ": " + status, other.rgb()));
 		}
 		stack.set(DataComponents.LORE, new ItemLore(lore));
 		stack.set(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, done);
@@ -225,14 +252,14 @@ public class ProgressMenu extends ChestMenu {
 
 	private ItemStack teamSwitch(TeamConfig team) {
 		ItemStack stack = new ItemStack(wool(team));
-		stack.set(DataComponents.CUSTOM_NAME, plain("Viewing: " + team.name, RaceManager.teamColor(team)));
+		stack.set(DataComponents.CUSTOM_NAME, plain("Viewing: " + team.name, team.rgb()));
 		List<Component> lore = new ArrayList<>();
 		lore.add(plain(race.doneCount(team.id) + "/" + race.catalog().total() + " advancements", ChatFormatting.GRAY));
 		for (String member : team.players) {
 			boolean online = race.isOnline(member);
 			lore.add(plain((online ? "* " : "  ") + member, online ? ChatFormatting.GREEN : ChatFormatting.DARK_GRAY));
 		}
-		if (race.config().teams.size() > 1) {
+		if (viewableTeams(race, viewer).size() > 1) {
 			lore.add(plain("Click to switch team", ChatFormatting.DARK_GRAY));
 		}
 		stack.set(DataComponents.LORE, new ItemLore(lore));
@@ -245,9 +272,13 @@ public class ProgressMenu extends ChestMenu {
 		List<Component> lore = new ArrayList<>();
 		int total = race.catalog().total();
 		for (TeamConfig team : race.config().teams) {
+			if (!race.visibility(viewer, team).showsCount()) {
+				lore.add(plain(team.name + ": ?", team.rgb()));
+				continue;
+			}
 			int done = race.doneCount(team.id);
 			int percent = total == 0 ? 0 : done * 100 / total;
-			MutableComponent line = plain(team.name + ": " + done + "/" + total + " (" + percent + "%)", RaceManager.teamColor(team));
+			MutableComponent line = plain(team.name + ": " + done + "/" + total + " (" + percent + "%)", team.rgb());
 			Long finishedIn = race.state().finishTime(race.progress(team.id));
 			if (finishedIn != null) {
 				line.append(plain(" finished " + RaceManager.formatDuration(finishedIn), ChatFormatting.GOLD));
@@ -287,7 +318,7 @@ public class ProgressMenu extends ChestMenu {
 	}
 
 	private static Item wool(TeamConfig team) {
-		return switch (RaceManager.teamColor(team)) {
+		return switch (team.vanillaColor()) {
 			case RED, DARK_RED -> Items.WOOL.red();
 			case BLUE, DARK_BLUE -> Items.WOOL.blue();
 			case GREEN -> Items.WOOL.lime();
@@ -309,7 +340,7 @@ public class ProgressMenu extends ChestMenu {
 		return Component.literal(text).withStyle(style -> style.withItalic(false).withColor(color));
 	}
 
-	private static MutableComponent plain(String text, TeamColor color) {
-		return Component.literal(text).withStyle(style -> style.withItalic(false).withColor(color.textColor()));
+	private static MutableComponent plain(String text, int rgb) {
+		return Component.literal(text).withStyle(style -> style.withItalic(false).withColor(rgb));
 	}
 }

@@ -1,9 +1,9 @@
 {
 	"schemaVersion": 1,
-	"id": "wight_testmod",
+	"id": "advancement_rivals_testmod",
 	"version": "1.0.0",
-	"name": "Wight test helpers",
+	"name": "Advancement Rivals test helpers",
 	"environment": "*",
-	"entrypoints": { "main": ["dev.sponge.wight.testmod.WightTestMod"] },
-	"depends": { "wight": "*" }
+	"entrypoints": { "main": ["dev.sponge.rivals.testmod.RivalsTestMod"] },
+	"depends": { "advancement_rivals": "*" }
 }

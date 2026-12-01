@@ -1,9 +1,12 @@
-package dev.sponge.wight.web;
+package dev.sponge.rivals.web;
 
-import dev.sponge.wight.Wight;
-import dev.sponge.wight.config.WightConfig.TeamConfig;
-import dev.sponge.wight.config.WightConfig.WebConfig;
-import dev.sponge.wight.race.RaceManager;
+import dev.sponge.rivals.AdvancementRivals;
+import dev.sponge.rivals.config.RivalsConfig;
+import dev.sponge.rivals.config.RivalsConfig.TeamConfig;
+import dev.sponge.rivals.config.RivalsConfig.Visibility;
+import dev.sponge.rivals.config.RivalsConfig.WebConfig;
+import dev.sponge.rivals.race.RaceManager;
+import dev.sponge.rivals.race.Viewer;
 import io.netty.bootstrap.ServerBootstrap;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelInitializer;
@@ -51,16 +54,16 @@ public final class WebServer {
 					source.load();
 					race.server().execute(race::markChanged);
 				} catch (Exception e) {
-					Wight.LOGGER.warn("Web UI icons unavailable: {}", e.toString());
+					AdvancementRivals.LOGGER.warn("Web UI icons unavailable: {}", e.toString());
 				}
-			}, "wight-textures");
+			}, "advancement-rivals-textures");
 			loader.setDaemon(true);
 			loader.start();
 		}
 
 		if (config.isShared()) {
 			HttpSniffer.setEnabled(true);
-			Wight.LOGGER.info("Web UI available on the Minecraft server port (http://<server>:<port>/)");
+			AdvancementRivals.LOGGER.info("Web UI available on the Minecraft server port (http://<server>:<port>/)");
 			return;
 		}
 		group = new MultiThreadIoEventLoopGroup(1, NioIoHandler.newFactory());
@@ -77,9 +80,9 @@ public final class WebServer {
 				.bind(config.port)
 				.syncUninterruptibly()
 				.channel();
-			Wight.LOGGER.info("Web UI available on port {}", config.port);
+			AdvancementRivals.LOGGER.info("Web UI available on port {}", config.port);
 		} catch (Exception e) {
-			Wight.LOGGER.error("Could not start web UI on port {}", config.port, e);
+			AdvancementRivals.LOGGER.error("Could not start web UI on port {}", config.port, e);
 			stop();
 		}
 	}
@@ -101,11 +104,11 @@ public final class WebServer {
 	}
 
 	static void addHttpHandlers(ChannelPipeline pipeline) {
-		pipeline.addLast("wight_idle", new IdleStateHandler(0, 0, 60));
-		pipeline.addLast("wight_http", new HttpServerCodec());
-		pipeline.addLast("wight_keepalive", new HttpServerKeepAliveHandler());
-		pipeline.addLast("wight_aggregator", new HttpObjectAggregator(64 * 1024));
-		pipeline.addLast("wight_handler", new WebHandler());
+		pipeline.addLast("rivals_idle", new IdleStateHandler(0, 0, 60));
+		pipeline.addLast("rivals_http", new HttpServerCodec());
+		pipeline.addLast("rivals_keepalive", new HttpServerKeepAliveHandler());
+		pipeline.addLast("rivals_aggregator", new HttpObjectAggregator(64 * 1024));
+		pipeline.addLast("rivals_handler", new WebHandler());
 	}
 
 	/** Rebuilds the JSON snapshot on the server thread when the race changed. */
@@ -118,25 +121,43 @@ public final class WebServer {
 
 	private static void rebuild(RaceManager race) {
 		builtVersion = race.version();
-		Map<String, TeamView> views = new HashMap<>();
-		for (TeamConfig team : race.config().teams) {
-			views.put(team.id, new TeamView(team.password, StateJson.build(race, textures, team.id)));
+		RivalsConfig config = race.config();
+		Map<String, ViewerState> views = new HashMap<>();
+		for (TeamConfig team : config.teams) {
+			add(views, race, Viewer.team(team.id), team.password);
 		}
-		snapshot = new Snapshot(builtVersion, Map.copyOf(views), StateJson.teams(race));
+		if (config.privacy.spectators != Visibility.HIDDEN) {
+			add(views, race, Viewer.SPECTATOR, null);
+		}
+		if (config.web.hasOrganizerLogin()) {
+			add(views, race, Viewer.ORGANIZER, config.web.organizerPassword.trim());
+		}
+		snapshot = new Snapshot(builtVersion, Map.copyOf(views), StateJson.login(race));
 	}
 
-	/** Immutable view of the race for the web threads, one JSON per viewing team. */
-	record Snapshot(long version, Map<String, TeamView> teams, String teamsJson) {
-		static final Snapshot EMPTY = new Snapshot(-1, Map.of(), "[]");
+	private static void add(Map<String, ViewerState> views, RaceManager race, Viewer viewer, @Nullable String password) {
+		views.put(viewer.key(), new ViewerState(password, StateJson.build(race, textures, viewer)));
+	}
 
-		/** The team's JSON if the password matches, otherwise null. */
-		@Nullable String stateFor(@Nullable String teamId, @Nullable String password) {
-			TeamView view = teamId == null || password == null ? null : teams.get(teamId);
-			return view != null && view.password.equalsIgnoreCase(password.trim()) ? view.json : null;
+	/** Immutable view of the race for the web threads, one JSON per possible viewer. */
+	record Snapshot(long version, Map<String, ViewerState> viewers, String loginJson) {
+		static final Snapshot EMPTY = new Snapshot(-1, Map.of(), "{\"teams\":[]}");
+
+		/** The viewer's JSON if the login is valid, otherwise null. */
+		@Nullable String stateFor(@Nullable String viewerKey, @Nullable String password) {
+			ViewerState view = viewerKey == null ? null : viewers.get(viewerKey);
+			if (view == null) {
+				return null;
+			}
+			if (view.password == null) {
+				return view.json;
+			}
+			return password != null && view.password.equalsIgnoreCase(password.trim()) ? view.json : null;
 		}
 	}
 
-	record TeamView(String password, String json) {
+	/** JSON for one viewer, and the password needed to see it (null for none). */
+	record ViewerState(@Nullable String password, String json) {
 	}
 
 	static Snapshot snapshot() {

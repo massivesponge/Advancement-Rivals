@@ -1,11 +1,13 @@
-package dev.sponge.wight.race;
+package dev.sponge.rivals.race;
 
-import dev.sponge.wight.Wight;
-import dev.sponge.wight.config.WightConfig;
-import dev.sponge.wight.config.WightConfig.TeamConfig;
-import dev.sponge.wight.race.RaceState.Earned;
-import dev.sponge.wight.race.RaceState.TeamProgress;
+import dev.sponge.rivals.AdvancementRivals;
+import dev.sponge.rivals.config.RivalsConfig;
+import dev.sponge.rivals.config.RivalsConfig.TeamConfig;
+import dev.sponge.rivals.config.RivalsConfig.Visibility;
+import dev.sponge.rivals.race.RaceState.Earned;
+import dev.sponge.rivals.race.RaceState.TeamProgress;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
@@ -13,10 +15,12 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Predicate;
 import net.minecraft.ChatFormatting;
 import net.minecraft.advancements.AdvancementHolder;
 import net.minecraft.advancements.AdvancementProgress;
 import net.minecraft.advancements.CriterionProgress;
+import net.minecraft.advancements.DisplayInfo;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ClientboundSetSubtitleTextPacket;
 import net.minecraft.network.protocol.game.ClientboundSetTitleTextPacket;
@@ -25,9 +29,9 @@ import net.minecraft.server.PlayerAdvancements;
 import net.minecraft.server.ServerScoreboard;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.players.NameAndId;
+import net.minecraft.world.level.gamerules.GameRules;
 import net.minecraft.world.level.storage.LevelResource;
 import net.minecraft.world.scores.PlayerTeam;
-import net.minecraft.world.scores.TeamColor;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -36,6 +40,7 @@ import org.jspecify.annotations.Nullable;
  */
 public class RaceManager {
 	private static final int SAVE_INTERVAL_TICKS = 20 * 30;
+	private static final String SCOREBOARD_PREFIX = "rivals_";
 
 	/** True while we award or revoke criteria ourselves, so the mixin does not echo them back. */
 	private static boolean syncing;
@@ -43,19 +48,21 @@ public class RaceManager {
 	private final MinecraftServer server;
 	private final Path configFile;
 	private final Path stateFile;
-	private WightConfig config;
+	private RivalsConfig config;
 	private RaceState state;
 	private Catalog catalog;
 	private boolean stateDirty;
 	private volatile long version = 1;
 	private long savedTick;
 
-	public RaceManager(MinecraftServer server, Path configFile, WightConfig config) throws IOException {
+	public RaceManager(MinecraftServer server, Path configFile, RivalsConfig config) throws IOException {
 		this.server = server;
 		this.configFile = configFile;
 		this.config = config;
-		this.stateFile = server.getWorldPath(LevelResource.ROOT).resolve("wight").resolve("race.json");
-		this.state = RaceState.load(stateFile);
+		Path worldDir = server.getWorldPath(LevelResource.ROOT);
+		this.stateFile = worldDir.resolve(AdvancementRivals.MOD_ID).resolve("state.json");
+		Path legacyState = worldDir.resolve("wight").resolve("race.json");
+		this.state = RaceState.load(Files.exists(stateFile) || !Files.exists(legacyState) ? stateFile : legacyState);
 		if (isLocked() && !state.isPaused() && state.startedAt != null) {
 			// Saves from before locks paused the clock: stop it from now on.
 			state.pause(System.currentTimeMillis());
@@ -63,14 +70,14 @@ public class RaceManager {
 		}
 		this.catalog = Catalog.build(server.getAdvancements().tree(), config);
 		applyScoreboardTeams();
-		Wight.LOGGER.info("Tracking {} advancements across {} teams", catalog.total(), config.teams.size());
+		AdvancementRivals.LOGGER.info("Tracking {} advancements across {} teams", catalog.total(), config.teams.size());
 	}
 
 	public static boolean isSyncing() {
 		return syncing;
 	}
 
-	public WightConfig config() {
+	public RivalsConfig config() {
 		return config;
 	}
 
@@ -96,7 +103,7 @@ public class RaceManager {
 	}
 
 	public void reloadConfig() throws IOException {
-		config = WightConfig.load(configFile);
+		config = RivalsConfig.load(configFile);
 		rebuildCatalog();
 		applyScoreboardTeams();
 		for (ServerPlayer player : server.getPlayerList().getPlayers()) {
@@ -126,6 +133,56 @@ public class RaceManager {
 			}
 		}
 		return done;
+	}
+
+	// ---- privacy ----
+
+	public Viewer viewerOf(ServerPlayer player) {
+		Optional<TeamConfig> team = teamOf(player);
+		if (team.isPresent()) {
+			return Viewer.team(team.get().id);
+		}
+		return isOp(player) ? Viewer.ORGANIZER : Viewer.SPECTATOR;
+	}
+
+	/** What {@code viewer} may see of {@code team}. Own team and organizers see everything. */
+	public Visibility visibility(Viewer viewer, TeamConfig team) {
+		return switch (viewer.kind()) {
+			case ORGANIZER -> Visibility.FULL;
+			case TEAM -> viewer.isMemberOf(team.id) ? Visibility.FULL : config.privacy.otherTeams;
+			case SPECTATOR -> config.privacy.spectators;
+		};
+	}
+
+	private boolean isOp(ServerPlayer player) {
+		return server.getPlayerList().isOp(player.nameAndId());
+	}
+
+	/** Sends a message to every online player who can see at least {@code needed} of the team. */
+	private void sendToViewers(TeamConfig team, Predicate<Visibility> needed, Component message) {
+		for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+			if (needed.test(visibility(viewerOf(player), team))) {
+				player.sendSystemMessage(message);
+			}
+		}
+	}
+
+	/**
+	 * Called instead of the vanilla "has made the advancement" broadcast for team members. Only
+	 * players who are allowed to see the team's completed advancements get the message.
+	 */
+	public void announce(ServerPlayer player, AdvancementHolder holder, DisplayInfo display) {
+		if (!display.announceToChat() || !player.level().getGameRules().get(GameRules.SHOW_ADVANCEMENT_MESSAGES)) {
+			return;
+		}
+		Component message = display.type().createAnnouncement(holder, player);
+		Optional<TeamConfig> team = teamOf(player);
+		if (team.isEmpty() || !Catalog.isShared(holder, config)) {
+			server.getPlayerList().broadcastSystemMessage(message, false);
+			return;
+		}
+		sendToViewers(team.get(), Visibility::showsCompleted, message);
+		server.sendSystemMessage(message);
 	}
 
 	// ---- advancement hooks (called from the PlayerAdvancements mixin) ----
@@ -267,6 +324,52 @@ public class RaceManager {
 		return server.getPlayerList().getPlayerByName(playerName) != null;
 	}
 
+	// ---- team membership ----
+
+	/** Why players may not change teams themselves right now, or null if they may. */
+	public @Nullable String selfServiceRefusal() {
+		if (!config.playersChooseTeams) {
+			return "Teams are assigned by the organizers";
+		}
+		if (config.lockTeamsOnStart && state.startedAt != null) {
+			return "Teams are locked while the race is running";
+		}
+		return null;
+	}
+
+	/** Puts a player on a team (removing them from any other) and saves the config. */
+	public void joinTeam(String playerName, TeamConfig team) throws IOException {
+		if (team.hasPlayer(playerName)) {
+			throw new IOException(playerName + " is already on " + team.name);
+		}
+		if (config.maxTeamSize > 0 && team.players.size() >= config.maxTeamSize) {
+			throw new IOException(team.name + " is full (" + config.maxTeamSize + " players)");
+		}
+		for (TeamConfig other : config.teams) {
+			other.players.removeIf(p -> p.equalsIgnoreCase(playerName));
+		}
+		team.players.add(playerName);
+		membershipChanged(playerName);
+	}
+
+	/** Removes a player from their team and saves the config. Returns the team they left. */
+	public TeamConfig leaveTeam(String playerName) throws IOException {
+		TeamConfig team = config.teamOf(playerName).orElseThrow(() -> new IOException(playerName + " is not on a team"));
+		team.players.removeIf(p -> p.equalsIgnoreCase(playerName));
+		membershipChanged(playerName);
+		return team;
+	}
+
+	private void membershipChanged(String playerName) throws IOException {
+		config.save(configFile);
+		applyScoreboardTeams();
+		ServerPlayer online = server.getPlayerList().getPlayerByName(playerName);
+		if (online != null) {
+			onJoin(online);
+		}
+		markChanged();
+	}
+
 	// ---- race control ----
 
 	public void start() {
@@ -281,14 +384,12 @@ public class RaceManager {
 		broadcast(Component.literal("The advancement race has started!").withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD));
 	}
 
-	/** Current race time with pauses excluded, null before /wight start. */
+	/** Current race time with pauses excluded, null before /rivals start. */
 	public @Nullable Long elapsed() {
 		return state.elapsed(System.currentTimeMillis());
 	}
 
 	// ---- session lock ----
-
-	public static final String DEFAULT_LOCK_MESSAGE = "The play session is over, see you next time!";
 
 	public boolean isLocked() {
 		return state.lockMessage != null;
@@ -298,15 +399,15 @@ public class RaceManager {
 	 * Pauses the race clock, refuses new logins from non-ops and kicks non-ops who are online.
 	 * Returns how many were kicked.
 	 */
-	public int lock(String message) {
-		state.lockMessage = message == null || message.isBlank() ? DEFAULT_LOCK_MESSAGE : message.trim();
+	public int lock(@Nullable String message) {
+		state.lockMessage = message == null || message.isBlank() ? config.lockMessage : message.trim();
 		state.pause(System.currentTimeMillis());
 		changed();
 		save();
 		Component reason = lockReason();
 		int kicked = 0;
 		for (ServerPlayer player : List.copyOf(server.getPlayerList().getPlayers())) {
-			if (!server.getPlayerList().isOp(player.nameAndId())) {
+			if (!isOp(player)) {
 				player.connection.disconnect(reason);
 				kicked++;
 			}
@@ -361,10 +462,17 @@ public class RaceManager {
 		progress.finishedIn = state.elapsed(progress.finishedAt);
 		changed();
 		String time = progress.finishedIn == null ? "" : " in " + formatDuration(progress.finishedIn);
-		Component title = Component.literal(team.name).withStyle(s -> s.withColor(teamColor(team).textColor()).withBold(true));
-		broadcast(Component.empty().append(title).append(Component.literal(" completed all advancements" + time + "!").withStyle(ChatFormatting.GOLD)));
-		server.getPlayerList().broadcastAll(new ClientboundSetTitleTextPacket(title));
-		server.getPlayerList().broadcastAll(new ClientboundSetSubtitleTextPacket(Component.literal("100% complete" + time)));
+		Component title = Component.literal(team.name).withStyle(s -> s.withColor(team.rgb()).withBold(true));
+		Component message = Component.empty().append(title).append(Component.literal(" completed all advancements" + time + "!").withStyle(ChatFormatting.GOLD));
+		Component subtitle = Component.literal("100% complete" + time);
+		server.sendSystemMessage(message);
+		for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+			if (visibility(viewerOf(player), team).showsCount()) {
+				player.sendSystemMessage(message);
+				player.connection.send(new ClientboundSetTitleTextPacket(title));
+				player.connection.send(new ClientboundSetSubtitleTextPacket(subtitle));
+			}
+		}
 	}
 
 	private void broadcast(Component message) {
@@ -376,28 +484,31 @@ public class RaceManager {
 		return String.format("%d:%02d:%02d", d.toHours(), d.toMinutesPart(), d.toSecondsPart());
 	}
 
-	public static TeamColor teamColor(TeamConfig team) {
-		TeamColor color = TeamColor.byName(team.color);
-		return color == null ? TeamColor.WHITE : color;
-	}
-
-	public static int teamRgb(TeamConfig team) {
-		return teamColor(team).rgb();
-	}
-
+	/** Keeps vanilla teams rivals_<id> in sync with the config: colors, names and members. */
 	private void applyScoreboardTeams() {
+		ServerScoreboard scoreboard = server.getScoreboard();
+		for (PlayerTeam existing : List.copyOf(scoreboard.getPlayerTeams())) {
+			String name = existing.getName();
+			if (name.startsWith(SCOREBOARD_PREFIX) && (!config.scoreboardTeams || config.team(name.substring(SCOREBOARD_PREFIX.length())).isEmpty())) {
+				scoreboard.removePlayerTeam(existing);
+			}
+		}
 		if (!config.scoreboardTeams) {
 			return;
 		}
-		ServerScoreboard scoreboard = server.getScoreboard();
 		for (TeamConfig team : config.teams) {
-			String name = "wight_" + team.id;
+			String name = SCOREBOARD_PREFIX + team.id;
 			PlayerTeam playerTeam = scoreboard.getPlayerTeam(name);
 			if (playerTeam == null) {
 				playerTeam = scoreboard.addPlayerTeam(name);
 			}
 			playerTeam.setDisplayName(Component.literal(team.name));
-			playerTeam.setColor(Optional.of(teamColor(team)));
+			playerTeam.setColor(Optional.of(team.vanillaColor()));
+			for (String member : List.copyOf(playerTeam.getPlayers())) {
+				if (!team.hasPlayer(member)) {
+					scoreboard.removePlayerFromTeam(member, playerTeam);
+				}
+			}
 			for (String player : team.players) {
 				scoreboard.addPlayerToTeam(player, playerTeam);
 			}
@@ -423,7 +534,7 @@ public class RaceManager {
 			state.save(stateFile);
 			stateDirty = false;
 		} catch (IOException e) {
-			Wight.LOGGER.error("Could not save race state to {}", stateFile, e);
+			AdvancementRivals.LOGGER.error("Could not save race state to {}", stateFile, e);
 		}
 	}
 

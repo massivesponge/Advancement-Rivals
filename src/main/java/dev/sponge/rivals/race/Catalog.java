@@ -1,6 +1,6 @@
-package dev.sponge.wight.race;
+package dev.sponge.rivals.race;
 
-import dev.sponge.wight.config.WightConfig;
+import dev.sponge.rivals.config.RivalsConfig;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
@@ -89,7 +89,7 @@ public class Catalog {
 		}
 	}
 
-	public static Catalog build(AdvancementTree tree, WightConfig config) {
+	public static Catalog build(AdvancementTree tree, RivalsConfig config) {
 		List<AdvancementNode> roots = new ArrayList<>();
 		tree.roots().forEach(roots::add);
 		roots.sort(Comparator.comparingInt((AdvancementNode n) -> tabRank(n.holder().id().toString()))
@@ -111,7 +111,7 @@ public class Catalog {
 		return new Catalog(categories);
 	}
 
-	private static void collect(AdvancementNode node, String category, WightConfig config, List<Entry> out) {
+	private static void collect(AdvancementNode node, String category, RivalsConfig config, List<Entry> out) {
 		AdvancementHolder holder = node.holder();
 		if (isTracked(holder, config)) {
 			DisplayInfo display = holder.value().display().orElseThrow();
@@ -149,13 +149,13 @@ public class Catalog {
 	}
 
 	/** Advancements whose criteria are shared between teammates. */
-	public static boolean isShared(AdvancementHolder holder, WightConfig config) {
+	public static boolean isShared(AdvancementHolder holder, RivalsConfig config) {
 		Identifier id = holder.id();
-		return config.tracksNamespace(id.getNamespace()) && !id.getPath().startsWith("recipes/");
+		return config.tracksNamespace(id.getNamespace()) && !id.getPath().startsWith("recipes/") && !config.isExcluded(id.toString());
 	}
 
 	/** Shared advancements that also count towards 100%. */
-	public static boolean isTracked(AdvancementHolder holder, WightConfig config) {
+	public static boolean isTracked(AdvancementHolder holder, RivalsConfig config) {
 		return isShared(holder, config) && holder.value().display().isPresent() && !holder.value().requirements().isEmpty();
 	}
 

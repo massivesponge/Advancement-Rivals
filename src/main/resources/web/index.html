@@ -3,24 +3,27 @@
 <head>
 	<meta charset="utf-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1">
-	<title>Advancement Race</title>
+	<title>Advancement Rivals</title>
 	<link rel="stylesheet" href="style.css">
 </head>
 <body>
 	<header class="topbar">
-		<h1>Advancement Race</h1>
+		<h1 id="title">Advancement Rivals</h1>
 		<div id="timer" class="timer"></div>
 		<div id="viewer" class="viewer" hidden></div>
 	</header>
 
 	<form id="login" class="panel login" hidden>
-		<h2>Choose your team</h2>
+		<h2>Log in</h2>
 		<div id="login-teams" class="button-row"></div>
-		<label>Team password
+		<label>Password
 			<input id="login-password" type="password" autocomplete="current-password" required>
 		</label>
 		<div id="login-error" class="login-error"></div>
-		<button class="button" type="submit">Log in</button>
+		<div class="button-row">
+			<button class="button" type="submit">Log in</button>
+			<button id="login-spectate" class="button" type="button" hidden>Spectate</button>
+		</div>
 	</form>
 
 	<main id="race" hidden>

@@ -1,9 +1,9 @@
-package dev.sponge.wight.testmod;
+package dev.sponge.rivals.testmod;
 
 import com.mojang.authlib.GameProfile;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
-import dev.sponge.wight.gui.ProgressMenu;
+import dev.sponge.rivals.gui.ProgressMenu;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.item.ItemStack;
@@ -21,12 +21,12 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
 
-/** /wtest join|leave <name>: mock players with a real PlayerList entry, for testing without a client. */
-public class WightTestMod implements ModInitializer {
+/** /rtest join|leave <name>: mock players with a real PlayerList entry, for testing without a client. */
+public class RivalsTestMod implements ModInitializer {
 	@Override
 	public void onInitialize() {
 		CommandRegistrationCallback.EVENT.register((dispatcher, registries, env) -> dispatcher.register(
-			Commands.literal("wtest")
+			Commands.literal("rtest")
 				.then(Commands.literal("join").then(Commands.argument("name", StringArgumentType.word()).executes(ctx -> {
 					String name = StringArgumentType.getString(ctx, "name");
 					join(ctx.getSource().getServer(), name);
@@ -39,7 +39,7 @@ public class WightTestMod implements ModInitializer {
 						ServerPlayer player = ctx.getSource().getServer().getPlayerList().getPlayerByName(StringArgumentType.getString(ctx, "name"));
 						int click = IntegerArgumentType.getInteger(ctx, "click");
 						if (click < 0 || !(player.containerMenu instanceof ProgressMenu)) {
-							ProgressMenu.open(player, dev.sponge.wight.Wight.race());
+							ProgressMenu.open(player, dev.sponge.rivals.AdvancementRivals.race());
 						} else {
 							player.containerMenu.clicked(click, 0, ContainerInput.PICKUP, player);
 						}
@@ -65,7 +65,7 @@ public class WightTestMod implements ModInitializer {
 					}))))
 				.then(Commands.literal("fill").executes(ctx -> {
 					MinecraftServer server = ctx.getSource().getServer();
-					var race = dev.sponge.wight.Wight.race();
+					var race = dev.sponge.rivals.AdvancementRivals.race();
 					if (race == null) {
 						return 0;
 					}

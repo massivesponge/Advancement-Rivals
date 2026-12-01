@@ -1,9 +1,9 @@
-package dev.sponge.wight.web;
+package dev.sponge.rivals.web;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import dev.sponge.wight.Wight;
+import dev.sponge.rivals.AdvancementRivals;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
@@ -53,11 +53,11 @@ public class TextureSource {
 			download(file);
 		}
 		jar = new ZipFile(file.toFile());
-		Wight.LOGGER.info("Loaded textures from {}", file);
+		AdvancementRivals.LOGGER.info("Loaded textures from {}", file);
 	}
 
 	private void download(Path target) throws IOException, InterruptedException {
-		Wight.LOGGER.info("Downloading Minecraft {} client jar for web UI icons", version);
+		AdvancementRivals.LOGGER.info("Downloading Minecraft {} client jar for web UI icons", version);
 		try (HttpClient http = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL).build()) {
 			JsonObject manifest = getJson(http, MANIFEST);
 			String versionUrl = null;
@@ -145,7 +145,7 @@ public class TextureSource {
 		try {
 			png = renderer.render(itemId);
 		} catch (IOException | RuntimeException e) {
-			Wight.LOGGER.debug("Could not render icon for {}", itemId, e);
+			AdvancementRivals.LOGGER.debug("Could not render icon for {}", itemId, e);
 			png = null;
 		}
 		icons.put(itemId, png == null ? new byte[0] : png);

@@ -1,4 +1,4 @@
-package dev.sponge.wight.race;
+package dev.sponge.rivals.race;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;

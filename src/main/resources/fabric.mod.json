@@ -1,16 +1,16 @@
 {
 	"schemaVersion": 1,
-	"id": "wight",
+	"id": "advancement_rivals",
 	"version": "${version}",
-	"name": "Wight",
-	"description": "Team advancement race: shared advancements per team, web + in-game progress view.",
+	"name": "Advancement Rivals",
+	"description": "Server-side team race to 100% advancements. Teammates share advancement progress (including Adventuring Time, Monsters Hunted and other progressive ones), with a live web page and an in-game progress menu. Configurable teams, colors and privacy between teams.",
 	"authors": ["sponge"],
 	"license": "MIT",
 	"environment": "server",
 	"entrypoints": {
-		"main": ["dev.sponge.wight.Wight"]
+		"main": ["dev.sponge.rivals.AdvancementRivals"]
 	},
-	"mixins": ["wight.mixins.json"],
+	"mixins": ["advancement_rivals.mixins.json"],
 	"depends": {
 		"fabricloader": ">=0.20.1",
 		"minecraft": "~26.3",

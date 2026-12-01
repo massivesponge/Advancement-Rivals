@@ -1,4 +1,4 @@
-package dev.sponge.wight.web;
+package dev.sponge.rivals.web;
 
 import io.netty.buffer.Unpooled;
 import io.netty.channel.ChannelHandlerContext;
@@ -21,8 +21,9 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Routes: static files from /web in the mod jar, /api/teams, /api/state, /tex/<path> textures and /icon/<namespace>/<item> rendered item icons.
- * /api/state needs the X-Wight-Team and X-Wight-Password headers and answers 401 otherwise.
+ * Routes: static files from /web in the mod jar, /api/login, /api/state, /tex/<path> textures and /icon/<namespace>/<item> rendered item icons.
+ * /api/state needs the X-Rivals-Viewer (team id, "@spectator" or "@organizer") and
+ * X-Rivals-Password headers and answers 401 otherwise.
  */
 public class WebHandler extends SimpleChannelInboundHandler<FullHttpRequest> {
 	private static final Map<String, String> STATIC_FILES = Map.of(
@@ -50,7 +51,7 @@ public class WebHandler extends SimpleChannelInboundHandler<FullHttpRequest> {
 			path = path.substring(0, query);
 		}
 
-		if (path.equals("/api/state") || path.equals("/api/teams")) {
+		if (path.equals("/api/state") || path.equals("/api/login")) {
 			boolean state = path.equals("/api/state");
 			FullHttpRequest retained = request.retain();
 			WebServer.ensureFresh().whenComplete((ignored, error) -> ctx.executor().execute(() -> {
@@ -58,7 +59,7 @@ public class WebHandler extends SimpleChannelInboundHandler<FullHttpRequest> {
 					if (state) {
 						sendState(ctx, retained);
 					} else {
-						sendJson(ctx, retained, WebServer.snapshot().teamsJson());
+						sendJson(ctx, retained, WebServer.snapshot().loginJson());
 					}
 				} finally {
 					retained.release();
@@ -108,13 +109,13 @@ public class WebHandler extends SimpleChannelInboundHandler<FullHttpRequest> {
 
 	private static void sendState(ChannelHandlerContext ctx, FullHttpRequest request) {
 		WebServer.Snapshot snapshot = WebServer.snapshot();
-		String team = header(request, "X-Wight-Team");
-		String json = snapshot.stateFor(team, header(request, "X-Wight-Password"));
+		String viewer = header(request, "X-Rivals-Viewer");
+		String json = snapshot.stateFor(viewer, header(request, "X-Rivals-Password"));
 		if (json == null) {
 			send(ctx, request, status(HttpResponseStatus.UNAUTHORIZED));
 			return;
 		}
-		String etag = "\"" + team + "-" + snapshot.version() + "\"";
+		String etag = "\"" + viewer + "-" + snapshot.version() + "\"";
 		FullHttpResponse response;
 		if (etag.equals(request.headers().get(HttpHeaderNames.IF_NONE_MATCH))) {
 			response = status(HttpResponseStatus.NOT_MODIFIED);
@@ -147,7 +148,7 @@ public class WebHandler extends SimpleChannelInboundHandler<FullHttpRequest> {
 	}
 
 	private static byte @Nullable [] staticFile(String name) {
-		String devDir = System.getProperty("wight.webDir");
+		String devDir = System.getProperty("rivals.webDir");
 		if (devDir != null) {
 			try {
 				return java.nio.file.Files.readAllBytes(java.nio.file.Path.of(devDir, name));

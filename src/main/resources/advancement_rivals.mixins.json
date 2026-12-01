@@ -1,6 +1,6 @@
 {
 	"required": true,
-	"package": "dev.sponge.wight.mixin",
+	"package": "dev.sponge.rivals.mixin",
 	"compatibilityLevel": "JAVA_25",
 	"mixins": [
 		"PlayerAdvancementsMixin",

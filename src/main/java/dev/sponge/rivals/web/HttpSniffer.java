@@ -1,4 +1,4 @@
-package dev.sponge.wight.web;
+package dev.sponge.rivals.web;
 
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.ChannelHandlerContext;
@@ -16,7 +16,7 @@ import java.util.List;
  * ping starts with 0xFE, so a four byte ASCII method like "GET " can never be a valid login.
  */
 public class HttpSniffer extends ByteToMessageDecoder {
-	public static final String NAME = "wight_http_sniffer";
+	public static final String NAME = "rivals_http_sniffer";
 	private static final List<String> METHODS = List.of("GET ", "HEAD", "POST", "PUT ", "OPTI", "DELE");
 
 	private static volatile boolean enabled;

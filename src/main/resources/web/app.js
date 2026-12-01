@@ -7,18 +7,18 @@ const view = {
 	data: null,
 	etag: null,
 	clockOffset: 0,
-	focus: localStorage.getItem("wight.focus") || "both",
-	tab: localStorage.getItem("wight.tab") || "all",
+	focus: localStorage.getItem("rivals.focus") || "both",
+	tab: localStorage.getItem("rivals.tab") || "all",
 	openDetails: new Set(),
 	auth: loadAuth(),
-	loginTeam: null,
+	loginChoice: null,
 	pollTimer: null,
 };
 
 function loadAuth() {
 	try {
-		const auth = JSON.parse(localStorage.getItem("wight.auth"));
-		return auth && auth.team && auth.password ? auth : null;
+		const auth = JSON.parse(localStorage.getItem("rivals.auth"));
+		return auth && auth.viewer ? auth : null;
 	} catch (e) {
 		return null;
 	}
@@ -63,9 +63,26 @@ function hasCriterion(team, adv, criterion) {
 	return !!(progress && progress.got[criterion]);
 }
 
-// Only the viewer's own team has criterion detail; other teams only list done advancements.
+// What the server lets this viewer see of each team (privacy settings):
+// "full" (own team, organizers), "completed", "summary" or "hidden".
+function showsCount(team) {
+	return team.visibility !== "hidden";
+}
+
+function showsCompleted(team) {
+	return team.visibility === "completed" || team.visibility === "full";
+}
+
+function showsCriteria(team) {
+	return team.visibility === "full";
+}
+
 function isOwn(team) {
 	return team.id === view.data.viewer;
+}
+
+function visibleTeams() {
+	return view.data.teams.filter(showsCompleted);
 }
 
 function ownTeam() {
@@ -77,7 +94,7 @@ function allAdvancements() {
 }
 
 function focusTeams() {
-	const teams = view.data.teams;
+	const teams = visibleTeams();
 	return view.focus === "both" ? teams : teams.filter((t) => t.id === view.focus);
 }
 
@@ -125,12 +142,12 @@ function showTooltip(event, adv) {
 		el("div", { class: "desc" }, adv.description),
 	];
 	const total = adv.criteria.length;
-	for (const team of view.data.teams) {
+	for (const team of visibleTeams()) {
 		const progress = teamAdv(team, adv.id);
 		let status;
 		if (progress && progress.done) {
 			status = `done by ${progress.by}, ${timeAgo(progress.at)}`;
-		} else if (total > 1 && isOwn(team)) {
+		} else if (total > 1 && showsCriteria(team)) {
 			status = `${countOf(team, adv)}/${total}`;
 		} else {
 			status = "not done";
@@ -167,10 +184,10 @@ function hideTooltip() {
 // ---- rendering ----
 
 function slotNode(adv) {
-	const teams = view.data.teams;
+	const teams = visibleTeams();
 	const total = adv.criteria.length;
 	const dim = !focusTeams().some((t) => isDone(t, adv));
-	const marks = el("div", { class: "marks" }, teams.map((team) => {
+	const marks = teams.length === 0 ? null : el("div", { class: "marks" }, teams.map((team) => {
 		const fraction = isDone(team, adv) ? 1 : countOf(team, adv) / total;
 		return el("div", { class: "mark" }, el("span", { style: { width: `${fraction * 100}%`, background: team.color } }));
 	}));
@@ -196,16 +213,17 @@ function xpBar(fraction, color, label) {
 function renderTeams() {
 	const { teams, total } = view.data;
 	$("teams").replaceChildren(...teams.map((team) => {
-		const percent = total ? Math.floor((team.done / total) * 100) : 0;
+		const known = showsCount(team);
+		const percent = known && total ? Math.floor((team.done / total) * 100) : 0;
 		const finished = team.finished
 			? el("div", { class: "finished" }, team.finishedIn != null ? `Finished in ${formatDuration(team.finishedIn)}` : "Finished!")
 			: null;
 		return el("div", { class: "panel team" },
 			el("div", { class: "team-head" },
 				el("h2", { class: "team-name", style: { color: team.color } }, team.name),
-				el("div", { class: "team-count" }, `${team.done}/${total}`),
+				el("div", { class: "team-count", title: known ? null : "Hidden by the server's privacy settings" }, known ? `${team.done}/${total}` : `?/${total}`),
 			),
-			xpBar(total ? team.done / total : 0, team.color, `${percent}%`),
+			xpBar(known && total ? team.done / total : 0, team.color, known ? `${percent}%` : "?"),
 			finished,
 			el("ul", { class: "members" }, team.members.map((m) =>
 				el("li", { class: m.online ? "on" : "off", title: m.online ? "online" : "offline" },
@@ -219,14 +237,15 @@ function renderTeams() {
 }
 
 function renderControls() {
-	const focusOptions = [{ id: "both", name: "All teams" }, ...view.data.teams];
+	const teams = visibleTeams();
+	const focusOptions = teams.length > 1 ? [{ id: "both", name: "All teams" }, ...teams] : [];
 	$("focus").replaceChildren(...focusOptions.map((option) =>
 		el("button", {
 			class: `button${view.focus === option.id ? " active" : ""}`,
 			style: option.color ? { color: view.focus === option.id ? option.color : undefined } : {},
 			onclick: () => {
 				view.focus = option.id;
-				localStorage.setItem("wight.focus", option.id);
+				localStorage.setItem("rivals.focus", option.id);
 				render();
 			},
 		}, option.name),
@@ -237,7 +256,7 @@ function renderControls() {
 			class: `button${view.tab === tab.id ? " active" : ""}`,
 			onclick: () => {
 				view.tab = tab.id;
-				localStorage.setItem("wight.tab", tab.id);
+				localStorage.setItem("rivals.tab", tab.id);
 				render();
 			},
 		}, tab.title),
@@ -247,7 +266,7 @@ function renderControls() {
 function renderCategories() {
 	const categories = view.data.categories.filter((c) => view.tab === "all" || c.id === view.tab);
 	$("categories").replaceChildren(...categories.map((category) => {
-		const counts = view.data.teams.map((team) => {
+		const counts = visibleTeams().map((team) => {
 			const done = category.advancements.filter((a) => isDone(team, a)).length;
 			return el("span", { style: { color: team.color } }, `${done}/${category.advancements.length}`);
 		});
@@ -263,7 +282,8 @@ function renderCategories() {
 }
 
 function renderProgressive() {
-	const teams = view.data.teams;
+	const teams = visibleTeams();
+	const detailed = teams.filter(showsCriteria);
 	const progressive = allAdvancements().filter((a) => a.criteria.length > 1);
 	$("progressive").replaceChildren(...progressive.map((adv) => {
 		const total = adv.criteria.length;
@@ -278,7 +298,7 @@ function renderProgressive() {
 				el("div", { class: "prog-bars" }, teams.map((team) => {
 					const done = isDone(team, adv);
 					const count = done ? total : countOf(team, adv);
-					const label = isOwn(team) || done ? `${count}/${total}` : "?";
+					const label = showsCriteria(team) || done ? `${count}/${total}` : "?";
 					return el("div", { class: "prog-bar" },
 						xpBar(count / total, team.color),
 						el("b", { style: { color: team.color } }, label),
@@ -286,10 +306,9 @@ function renderProgressive() {
 				})),
 			),
 			el("div", { class: "criteria" }, adv.criteria.map(([name, label]) => {
-				const own = ownTeam();
-				const got = own && (isDone(own, adv) || hasCriterion(own, adv, name));
-				return el("div", { class: got ? "all" : "" },
-					own ? el("i", { title: own.name, style: { background: got ? own.color : "transparent" } }) : null,
+				const got = detailed.map((team) => isDone(team, adv) || hasCriterion(team, adv, name));
+				return el("div", { class: got.length && got.every(Boolean) ? "all" : "" },
+					detailed.map((team, i) => el("i", { title: team.name, style: { background: got[i] ? team.color : "transparent" } })),
 					label,
 				);
 			})),
@@ -325,6 +344,7 @@ function renderTimer() {
 		return;
 	}
 	const finishes = data.teams.map((t) => t.finishedIn).filter((t) => t != null);
+	// Teams hidden by privacy never report a finish, so the clock keeps running for them.
 	if (finishes.length === data.teams.length) {
 		timer.textContent = formatDuration(Math.max(...finishes));
 		return;
@@ -339,9 +359,10 @@ function renderTimer() {
 
 function render() {
 	if (!view.data) return;
-	if (view.focus !== "both" && !view.data.teams.some((t) => t.id === view.focus)) view.focus = "both";
+	if (view.focus !== "both" && !visibleTeams().some((t) => t.id === view.focus)) view.focus = "both";
 	if (view.tab !== "all" && !view.data.categories.some((c) => c.id === view.tab)) view.tab = "all";
 	hideTooltip();
+	setTitle(view.data.title);
 	renderTeams();
 	renderControls();
 	renderCategories();
@@ -353,12 +374,18 @@ function render() {
 
 function renderViewer() {
 	const own = ownTeam();
-	$("viewer").hidden = !own;
-	if (!own) return;
-	$("viewer").replaceChildren(
-		el("span", {}, "Viewing as ", el("span", { style: { color: own.color } }, own.name)),
-		el("button", { class: "button", onclick: logout }, "Log out"),
-	);
+	let who;
+	if (own) who = el("span", {}, "Viewing as ", el("span", { style: { color: own.color } }, own.name));
+	else if (view.data.viewer === "@organizer") who = el("span", {}, "Organizer view");
+	else who = el("span", {}, "Spectating");
+	$("viewer").hidden = false;
+	$("viewer").replaceChildren(who, el("button", { class: "button", onclick: logout }, "Log out"));
+}
+
+function setTitle(title) {
+	if (!title) return;
+	document.title = title;
+	$("title").textContent = title;
 }
 
 // ---- login ----
@@ -376,41 +403,51 @@ function showLogin(error) {
 }
 
 async function loadLoginTeams() {
-	let teams = [];
+	let login = { teams: [] };
 	try {
-		const response = await fetch("api/teams", { cache: "no-cache" });
-		teams = await response.json();
+		const response = await fetch("api/login", { cache: "no-cache" });
+		login = await response.json();
 	} catch (e) {
 		$("login-error").textContent = "Server unreachable, reload to retry";
 	}
-	if (!teams.some((t) => t.id === view.loginTeam)) view.loginTeam = teams.length ? teams[0].id : null;
-	const renderButtons = () => $("login-teams").replaceChildren(...teams.map((team) =>
+	setTitle(login.title);
+	const choices = [...login.teams];
+	if (login.organizer) choices.push({ id: "@organizer", name: "Organizer" });
+	if (!choices.some((c) => c.id === view.loginChoice)) view.loginChoice = choices.length ? choices[0].id : null;
+	const renderButtons = () => $("login-teams").replaceChildren(...choices.map((choice) =>
 		el("button", {
 			type: "button",
-			class: `button${view.loginTeam === team.id ? " active" : ""}`,
-			style: { color: view.loginTeam === team.id ? team.color : undefined },
+			class: `button${view.loginChoice === choice.id ? " active" : ""}`,
+			style: { color: view.loginChoice === choice.id ? choice.color : undefined },
 			onclick: () => {
-				view.loginTeam = team.id;
+				view.loginChoice = choice.id;
 				renderButtons();
 				$("login-password").focus();
 			},
-		}, team.name),
+		}, choice.name),
 	));
 	renderButtons();
+	$("login-spectate").hidden = !login.spectate;
 	$("login-password").focus();
+}
+
+function logIn(viewer, password) {
+	view.auth = { viewer, password };
+	$("login-password").value = "";
+	startPolling();
 }
 
 $("login").addEventListener("submit", (event) => {
 	event.preventDefault();
-	if (!view.loginTeam) return;
-	view.auth = { team: view.loginTeam, password: $("login-password").value.trim() };
-	$("login-password").value = "";
-	startPolling();
+	if (!view.loginChoice) return;
+	logIn(view.loginChoice, $("login-password").value.trim());
 });
+
+$("login-spectate").addEventListener("click", () => logIn("@spectator", ""));
 
 function logout() {
 	view.auth = null;
-	localStorage.removeItem("wight.auth");
+	localStorage.removeItem("rivals.auth");
 	showLogin();
 }
 
@@ -435,8 +472,8 @@ async function poll() {
 	}
 	try {
 		const headers = {
-			"X-Wight-Team": encodeURIComponent(auth.team),
-			"X-Wight-Password": encodeURIComponent(auth.password),
+			"X-Rivals-Viewer": encodeURIComponent(auth.viewer),
+			"X-Rivals-Password": encodeURIComponent(auth.password),
 		};
 		if (view.etag) headers["If-None-Match"] = view.etag;
 		const response = await fetch("api/state", { headers, cache: "no-cache" });
@@ -444,12 +481,12 @@ async function poll() {
 		$("offline").hidden = true;
 		if (response.status === 401) {
 			view.auth = null;
-			localStorage.removeItem("wight.auth");
-			showLogin("Wrong password");
+			localStorage.removeItem("rivals.auth");
+			showLogin(auth.viewer === "@spectator" ? "Spectating is turned off" : "Wrong password");
 			return;
 		}
 		if (response.status === 200) {
-			localStorage.setItem("wight.auth", JSON.stringify(auth));
+			localStorage.setItem("rivals.auth", JSON.stringify(auth));
 			view.etag = response.headers.get("ETag");
 			view.data = await response.json();
 			view.clockOffset = view.data.now - Date.now();

@@ -1,7 +1,7 @@
-package dev.sponge.wight.mixin;
+package dev.sponge.rivals.mixin;
 
-import dev.sponge.wight.Wight;
-import dev.sponge.wight.race.RaceManager;
+import dev.sponge.rivals.AdvancementRivals;
+import dev.sponge.rivals.race.RaceManager;
 import java.net.SocketAddress;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.players.NameAndId;
@@ -11,12 +11,12 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/** Refuses logins while the server is locked between play sessions (/wight lock). */
+/** Refuses logins while the server is locked between play sessions (/rivals lock). */
 @Mixin(PlayerList.class)
 public abstract class PlayerListMixin {
 	@Inject(method = "canPlayerLogin", at = @At("HEAD"), cancellable = true)
-	private void wight$refuseWhileLocked(SocketAddress address, NameAndId nameAndId, CallbackInfoReturnable<Component> cir) {
-		RaceManager race = Wight.race();
+	private void rivals$refuseWhileLocked(SocketAddress address, NameAndId nameAndId, CallbackInfoReturnable<Component> cir) {
+		RaceManager race = AdvancementRivals.race();
 		if (race == null) {
 			return;
 		}

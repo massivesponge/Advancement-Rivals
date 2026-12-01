@@ -1,4 +1,4 @@
-package dev.sponge.wight.web;
+package dev.sponge.rivals.web;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
