@@ -67,6 +67,10 @@ public class RaceManager {
 			// Saves from before locks paused the clock: stop it from now on.
 			state.pause(System.currentTimeMillis());
 			stateDirty = true;
+		} else if (!isLocked() && state.isPaused()) {
+			// Paused by a clean shutdown (see onServerStopping): the clock runs again from now.
+			state.resume(System.currentTimeMillis());
+			stateDirty = true;
 		}
 		this.catalog = Catalog.build(server.getAdvancements().tree(), config);
 		applyScoreboardTeams();
@@ -420,6 +424,12 @@ public class RaceManager {
 		state.lockMessage = null;
 		state.resume(System.currentTimeMillis());
 		changed();
+		save();
+	}
+
+	/** Pauses the clock while the server is down. A lock already paused it; otherwise the next start resumes it. */
+	public void onServerStopping() {
+		state.pause(System.currentTimeMillis());
 		save();
 	}
 

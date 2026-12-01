@@ -104,7 +104,7 @@ public class AdvancementRivals implements ModInitializer {
 	private static void onServerStopping() {
 		WebServer.stop();
 		if (race != null) {
-			race.save();
+			race.onServerStopping();
 			race = null;
 		}
 	}

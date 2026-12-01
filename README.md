@@ -38,8 +38,9 @@ This assumes you already have a Fabric 26.3 server (loader 0.20.1+, Java 25).
 
 4. **Start the race.** Once everyone is ready, run `/rivals start`. This starts
    the timer used for the finish times and (by default) locks the teams. The
-   timer is paused while the server is locked (`/rivals lock`), so lock before
-   stopping the server between play sessions and unlock when the next one starts.
+   timer is paused while the server is locked (`/rivals lock`) and while it is
+   stopped: a clean shutdown pauses it and the next start resumes it (unless the
+   server is locked). After a crash the downtime counts as race time.
 
 5. **Share the web UI.** The URL is `http://<server-address>:<port>/`, the same
    address and port players use to connect, e.g. `http://play.example.com:25565/`.
