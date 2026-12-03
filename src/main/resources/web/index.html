@@ -31,21 +31,44 @@
 		<section id="teams" class="teams"></section>
 
 		<nav class="controls">
+			<div id="pages" class="button-row"></div>
 			<div id="focus" class="button-row"></div>
-			<div id="tabs" class="button-row"></div>
 		</nav>
 
-		<section id="categories"></section>
+		<div id="page-race">
+			<nav class="controls">
+				<div id="tabs" class="button-row"></div>
+			</nav>
 
-		<section class="lower">
-			<div class="panel">
-				<h2>Progressive advancements</h2>
-				<div id="progressive"></div>
+			<section id="categories"></section>
+
+			<section class="lower">
+				<div class="panel">
+					<h2>Progressive advancements</h2>
+					<div id="progressive"></div>
+				</div>
+				<div class="panel">
+					<div class="panel-head">
+						<h2>Recent</h2>
+						<button id="recent-more" class="button small" type="button">Full log</button>
+					</div>
+					<ol id="recent" class="recent"></ol>
+				</div>
+			</section>
+		</div>
+
+		<section id="page-players" hidden></section>
+
+		<section id="page-log" class="panel" hidden>
+			<div class="panel-head">
+				<h2>Progress log</h2>
+				<div id="log-kind" class="button-row"></div>
+				<button id="log-download" class="button small" type="button">Download CSV</button>
 			</div>
-			<div class="panel">
-				<h2>Recent</h2>
-				<ol id="recent" class="recent"></ol>
-			</div>
+			<div id="log-players" class="button-row log-players"></div>
+			<div id="log-summary" class="log-summary"></div>
+			<ol id="log" class="recent log"></ol>
+			<button id="log-more" class="button" type="button" hidden>Show more</button>
 		</section>
 	</main>
 

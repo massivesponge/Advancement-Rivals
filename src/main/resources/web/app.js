@@ -2,6 +2,13 @@
 
 const POLL_MS = 2000;
 const MAX_TOOLTIP_MISSING = 24;
+const LOG_PAGE = 200;
+
+const PAGES = [
+	{ id: "race", title: "Race" },
+	{ id: "players", title: "Players" },
+	{ id: "log", title: "Log" },
+];
 
 const view = {
 	data: null,
@@ -9,6 +16,11 @@ const view = {
 	clockOffset: 0,
 	focus: localStorage.getItem("rivals.focus") || "both",
 	tab: localStorage.getItem("rivals.tab") || "all",
+	page: localStorage.getItem("rivals.page") || "race",
+	// Log filters: one player (lowercase name) or all, every criterion or completed advancements only.
+	logPlayer: null,
+	logKind: localStorage.getItem("rivals.logKind") || "all",
+	logLimit: LOG_PAGE,
 	openDetails: new Set(),
 	auth: loadAuth(),
 	loginChoice: null,
@@ -104,6 +116,80 @@ function formatDuration(ms) {
 	const m = Math.floor((total % 3600) / 60);
 	const s = total % 60;
 	return `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
+
+function formatTime(at) {
+	return new Date(at).toLocaleString(undefined, {
+		weekday: "short", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit",
+	});
+}
+
+// Fallback for criteria the server sent no label for (alternatives in an OR group).
+function criterionLabel(adv, name) {
+	const known = adv.criteria.find(([id]) => id === name);
+	if (known) return known[1];
+	const path = name.slice(name.indexOf(":") + 1).split("/").pop();
+	return path.split("_").filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join(" ");
+}
+
+// ---- progress log and contributions ----
+
+/**
+ * Every visible event, newest first. Teams shown in full give one event per criterion
+ * (each biome, mob, food...), others only the completed advancements.
+ */
+function progressLog(teams) {
+	const byId = new Map(allAdvancements().map((a) => [a.id, a]));
+	const events = [];
+	for (const team of teams) {
+		for (const [id, progress] of Object.entries(team.advancements)) {
+			const adv = byId.get(id);
+			if (!adv) continue;
+			const total = adv.criteria.length;
+			if (progress.got) {
+				const got = Object.entries(progress.got).sort((a, b) => a[1].at - b[1].at);
+				got.forEach(([name, earned], i) => events.push({
+					team, adv, by: earned.by, at: earned.at, total,
+					criterion: total > 1 ? criterionLabel(adv, name) : null,
+					count: Math.min(i + 1, total),
+					// Same rule as the server: the latest criterion completed it.
+					completes: progress.done && i === got.length - 1,
+				}));
+			} else if (progress.done) {
+				events.push({ team, adv, by: progress.by, at: progress.at, total, criterion: null, count: total, completes: true });
+			}
+		}
+	}
+	return events.sort((a, b) => b.at - a.at);
+}
+
+/** Per player of a team: advancements they completed and criteria they earned first. */
+function playerStats(team) {
+	const byId = new Map(allAdvancements().map((a) => [a.id, a]));
+	const stats = new Map();
+	const of = (name) => {
+		const key = name.toLowerCase();
+		if (!stats.has(key)) {
+			stats.set(key, { key, name, member: false, online: false, done: 0, challenges: 0, criteria: 0, progressive: new Map() });
+		}
+		return stats.get(key);
+	};
+	for (const m of team.members) Object.assign(of(m.name), { name: m.name, member: true, online: m.online });
+	for (const [id, progress] of Object.entries(team.advancements)) {
+		const adv = byId.get(id);
+		if (!adv) continue;
+		if (progress.done) {
+			const player = of(progress.by);
+			player.done++;
+			if (adv.frame === "challenge") player.challenges++;
+		}
+		for (const earned of Object.values(progress.got || {})) {
+			const player = of(earned.by);
+			player.criteria++;
+			if (adv.criteria.length > 1) player.progressive.set(adv, (player.progressive.get(adv) || 0) + 1);
+		}
+	}
+	return [...stats.values()].sort((a, b) => b.done - a.done || b.criteria - a.criteria || a.name.localeCompare(b.name));
 }
 
 function timeAgo(at) {
@@ -236,7 +322,17 @@ function renderTeams() {
 	}));
 }
 
+function setPage(page) {
+	view.page = page;
+	localStorage.setItem("rivals.page", page);
+	render();
+	window.scrollTo(0, 0);
+}
+
 function renderControls() {
+	$("pages").replaceChildren(...PAGES.map((page) =>
+		el("button", { class: `button${view.page === page.id ? " active" : ""}`, onclick: () => setPage(page.id) }, page.title),
+	));
 	const teams = visibleTeams();
 	const focusOptions = teams.length > 1 ? [{ id: "both", name: "All teams" }, ...teams] : [];
 	$("focus").replaceChildren(...focusOptions.map((option) =>
@@ -246,6 +342,7 @@ function renderControls() {
 			onclick: () => {
 				view.focus = option.id;
 				localStorage.setItem("rivals.focus", option.id);
+				view.logLimit = LOG_PAGE;
 				render();
 			},
 		}, option.name),
@@ -336,6 +433,151 @@ function renderRecent() {
 	$("recent").replaceChildren(...(items.length ? items : [el("li", {}, "Nothing yet")]));
 }
 
+function playerCard(team, player, teamDone) {
+	const detailed = showsCriteria(team);
+	const share = teamDone ? player.done / teamDone : 0;
+	const progressive = [...player.progressive.entries()].sort((a, b) => b[1] - a[1]);
+	return el("div", { class: `player${player.member ? "" : " former"}` },
+		el("div", { class: "player-head" },
+			el("img", { src: `https://mc-heads.net/avatar/${encodeURIComponent(player.name)}/32`, alt: "", onerror: (e) => e.target.remove() }),
+			el("div", {},
+				el("div", { class: "player-name" }, player.name),
+				el("div", { class: "player-sub" }, player.member ? (player.online ? "online" : "offline") : "not on the team anymore"),
+			),
+			el("div", { class: "player-count", title: "Advancements completed" }, player.done),
+		),
+		xpBar(share, team.color, `${Math.round(share * 100)}% of the team's advancements`),
+		el("div", { class: "player-stats" },
+			el("span", {}, `${player.challenges} challenge${player.challenges === 1 ? "" : "s"}`),
+			detailed ? el("span", { title: "Criteria earned first, including every biome, mob, food..." }, `${player.criteria} criteria`) : null,
+		),
+		progressive.length ? el("ul", { class: "player-prog" }, progressive.map(([adv, count]) =>
+			el("li", {}, slotNode(adv), el("span", {}, adv.title), el("b", {}, `${count}/${adv.criteria.length}`)),
+		)) : null,
+		el("button", {
+			class: "button small",
+			onclick: () => {
+				view.logPlayer = player.key;
+				view.logLimit = LOG_PAGE;
+				setPage("log");
+			},
+		}, "View log"),
+	);
+}
+
+function renderPlayers() {
+	const teams = focusTeams();
+	const panels = teams.map((team) => {
+		const players = playerStats(team);
+		return el("div", { class: "panel" },
+			el("div", { class: "panel-head" },
+				el("h2", { style: { color: team.color } }, team.name),
+				showsCriteria(team) ? null : el("span", { class: "note" }, "Only completed advancements are visible for this team"),
+			),
+			el("div", { class: "players" }, players.map((p) => playerCard(team, p, team.done))),
+		);
+	});
+	$("page-players").replaceChildren(...(panels.length ? panels : [el("div", { class: "panel" }, "No team progress is visible to you")]));
+}
+
+function filteredLog() {
+	let events = progressLog(focusTeams());
+	if (view.logKind === "done") events = events.filter((e) => e.completes);
+	if (view.logPlayer) events = events.filter((e) => e.by.toLowerCase() === view.logPlayer);
+	return events;
+}
+
+function renderLog() {
+	const all = progressLog(focusTeams());
+	const detailed = focusTeams().some(showsCriteria);
+	if (!detailed) view.logKind = "done";
+
+	// Player filter: everyone who shows up in the log, in team order.
+	const players = new Map();
+	for (const team of focusTeams()) {
+		for (const p of playerStats(team)) if (!players.has(p.key)) players.set(p.key, { ...p, color: team.color });
+	}
+	if (view.logPlayer && !players.has(view.logPlayer)) view.logPlayer = null;
+	const playerButton = (key, label, color) => el("button", {
+		class: `button small${view.logPlayer === key ? " active" : ""}`,
+		style: { color: view.logPlayer === key ? color : undefined },
+		onclick: () => {
+			view.logPlayer = key;
+			view.logLimit = LOG_PAGE;
+			render();
+		},
+	}, label);
+	$("log-players").replaceChildren(
+		playerButton(null, "All players"),
+		...[...players.values()].map((p) => playerButton(p.key, p.name, p.color)),
+	);
+
+	const kinds = detailed ? [{ id: "all", title: "Everything" }, { id: "done", title: "Advancements only" }] : [];
+	$("log-kind").replaceChildren(...kinds.map((kind) => el("button", {
+		class: `button small${view.logKind === kind.id ? " active" : ""}`,
+		onclick: () => {
+			view.logKind = kind.id;
+			view.logLimit = LOG_PAGE;
+			localStorage.setItem("rivals.logKind", kind.id);
+			render();
+		},
+	}, kind.title)));
+
+	const events = filteredLog();
+	const completed = events.filter((e) => e.completes).length;
+	$("log-summary").textContent = all.length
+		? `${events.length} entr${events.length === 1 ? "y" : "ies"}, ${completed} advancement${completed === 1 ? "" : "s"} completed`
+		: "";
+
+	let lastDay = null;
+	const items = [];
+	for (const e of events.slice(0, view.logLimit)) {
+		const day = new Date(e.at).toDateString();
+		if (day !== lastDay) {
+			lastDay = day;
+			items.push(el("li", { class: "day" }, new Date(e.at).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })));
+		}
+		const what = e.criterion
+			? [` ${e.adv.title}: `, el("span", { class: "crit" }, e.criterion), ` (${e.count}/${e.total})`]
+			: [` ${e.adv.title}`];
+		items.push(el("li", { class: e.completes ? `completes ${e.adv.frame}` : "" },
+			slotNode(e.adv),
+			el("span", {}, el("span", { style: { color: e.team.color } }, e.by), ...what, e.completes && e.criterion ? " completed!" : null),
+			el("span", { class: "when", title: new Date(e.at).toLocaleString() }, formatTime(e.at)),
+		));
+	}
+	$("log").replaceChildren(...(items.length ? items : [el("li", {}, "Nothing yet")]));
+	const more = events.length - view.logLimit;
+	$("log-more").hidden = more <= 0;
+	$("log-more").textContent = `Show more (${Math.max(0, more)} left)`;
+}
+
+$("log-more").addEventListener("click", () => {
+	view.logLimit += LOG_PAGE * 5;
+	renderLog();
+});
+
+$("recent-more").addEventListener("click", () => setPage("log"));
+
+function csvCell(value) {
+	const text = value == null ? "" : String(value);
+	return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+
+$("log-download").addEventListener("click", () => {
+	const header = ["time", "team", "player", "advancement", "criterion", "count", "total", "completed"];
+	const rows = filteredLog().reverse().map((e) => [
+		new Date(e.at).toISOString(), e.team.name, e.by, e.adv.title, e.criterion, e.count, e.total, e.completes ? "yes" : "",
+	]);
+	const csv = [header, ...rows].map((row) => row.map(csvCell).join(",")).join("\n");
+	const link = el("a", {
+		href: URL.createObjectURL(new Blob([csv], { type: "text/csv" })),
+		download: `${(view.data.title || "rivals").replace(/[^\w-]+/g, "_")}-log.csv`,
+	});
+	link.click();
+	URL.revokeObjectURL(link.href);
+});
+
 function renderTimer() {
 	const timer = $("timer");
 	const data = view.data;
@@ -361,13 +603,22 @@ function render() {
 	if (!view.data) return;
 	if (view.focus !== "both" && !visibleTeams().some((t) => t.id === view.focus)) view.focus = "both";
 	if (view.tab !== "all" && !view.data.categories.some((c) => c.id === view.tab)) view.tab = "all";
+	if (!PAGES.some((p) => p.id === view.page)) view.page = "race";
 	hideTooltip();
 	setTitle(view.data.title);
 	renderTeams();
 	renderControls();
-	renderCategories();
-	renderProgressive();
-	renderRecent();
+	for (const page of PAGES) $(`page-${page.id}`).hidden = view.page !== page.id;
+	// Only the visible page is rendered; the log can be thousands of entries.
+	if (view.page === "race") {
+		renderCategories();
+		renderProgressive();
+		renderRecent();
+	} else if (view.page === "players") {
+		renderPlayers();
+	} else {
+		renderLog();
+	}
 	renderTimer();
 	renderViewer();
 }

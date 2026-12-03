@@ -145,6 +145,23 @@ The page shows each team's progress, every advancement per category (hover
 for who earned it and when), the progressive advancements with their
 criteria, and a feed of recent advancements. It updates live.
 
+Two more pages:
+
+- **Players**: each player's contribution per team. Shows how many advancements
+  they completed (and the share of the team's total), how many were challenges,
+  how many criteria they earned first, and how much they added to each
+  progressive advancement (e.g. 17/56 biomes for Adventuring Time).
+- **Log**: the full progress history, newest first, grouped by day. Every
+  criterion is listed, so each biome, mob and food appears as its own entry. It
+  can be filtered by team and player, or set to "Advancements only", and
+  exported with "Download CSV".
+
+Credit goes to the first teammate who earned a criterion (it is shared with the
+rest right away). An advancement counts for whoever earned its last criterion.
+Progress a player had before joining a team counts as theirs. Privacy applies
+here too: for teams you see at `completed`, only completed advancements are
+shown (no criteria).
+
 ![Progressive advancements and recent feed](docs/screenshots/progress.png)
 
 These screenshots show the Red Team's view with `privacy.otherTeams` set to

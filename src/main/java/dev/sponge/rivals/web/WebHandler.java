@@ -36,6 +36,11 @@ public class WebHandler extends SimpleChannelInboundHandler<FullHttpRequest> {
 		"/favicon.ico", "favicon.png"
 	);
 	private static final Map<String, byte[]> STATIC_CACHE = new ConcurrentHashMap<>();
+	/**
+	 * Part of the state ETag. The race version restarts at 1 with the server, so without it a
+	 * browser could revalidate a cached response from an earlier run and keep showing old data.
+	 */
+	private static final String BOOT_ID = Long.toString(System.currentTimeMillis(), 36);
 
 	@Override
 	protected void channelRead0(ChannelHandlerContext ctx, FullHttpRequest request) {
@@ -117,7 +122,7 @@ public class WebHandler extends SimpleChannelInboundHandler<FullHttpRequest> {
 			send(ctx, request, status(HttpResponseStatus.UNAUTHORIZED));
 			return;
 		}
-		String etag = "\"" + viewer + "-" + snapshot.version() + "\"";
+		String etag = "\"" + viewer + "-" + BOOT_ID + "-" + snapshot.version() + "\"";
 		FullHttpResponse response;
 		if (etag.equals(request.headers().get(HttpHeaderNames.IF_NONE_MATCH))) {
 			response = status(HttpResponseStatus.NOT_MODIFIED);
