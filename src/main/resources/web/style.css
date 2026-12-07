@@ -710,3 +710,23 @@ details.prog summary::-webkit-details-marker {
 	color: #aaa;
 	font-size: 12px;
 }
+
+/* ---- rewind ---- */
+
+.rewind {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 10px;
+	margin-bottom: 12px;
+}
+
+.rewind input[type="range"] {
+	flex: 1;
+	min-width: 160px;
+	accent-color: var(--panel-dark);
+}
+
+.rewind-label {
+	min-width: 220px;
+}

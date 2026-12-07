@@ -14,6 +14,8 @@ const PAGES = [
 ];
 
 const view = {
+	// data is what is rendered: raw from the server, or raw rewound to an earlier moment.
+	raw: null,
 	data: null,
 	etag: null,
 	clockOffset: 0,
@@ -195,8 +197,13 @@ function playerStats(team) {
 	return [...stats.values()].sort((a, b) => b.done - a.done || b.criteria - a.criteria || a.name.localeCompare(b.name));
 }
 
+/** Server time "now", or the moment the page is rewound to. */
+function nowMs() {
+	return rewind.at != null ? rewind.at : Date.now() + view.clockOffset;
+}
+
 function timeAgo(at) {
-	const seconds = Math.max(0, Math.floor((Date.now() + view.clockOffset - at) / 1000));
+	const seconds = Math.max(0, Math.floor((nowMs() - at) / 1000));
 	if (seconds < 60) return `${seconds}s ago`;
 	if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`;
 	return `${Math.floor(seconds / 3600)}h ago`;
@@ -611,6 +618,13 @@ function renderTimer() {
 		timer.textContent = formatDuration(Math.max(...finishes));
 		return;
 	}
+	if (rewind.at != null) {
+		const times = rewind.times;
+		const atStart = !times.length || rewind.at < times[0];
+		// Pauses are not known per moment, so only the start has a race time.
+		timer.textContent = atStart ? (data.elapsed != null ? formatDuration(0) : "") : formatTime(rewind.at);
+		return;
+	}
 	if (data.paused || SNAPSHOT) {
 		timer.textContent = `${formatDuration(data.elapsed)}${data.paused ? " (paused)" : ""}`;
 		return;
@@ -650,12 +664,18 @@ function renderViewer() {
 	else if (view.data.viewer === "@organizer") who = el("span", {}, "Organizer view");
 	else who = el("span", {}, "Spectating");
 	$("viewer").hidden = false;
+	const rewindButton = el("button", {
+		class: `button${rewind.open ? " active" : ""}`,
+		title: "Show the race as it was at any earlier moment, e.g. the start",
+		onclick: toggleRewind,
+	}, "Rewind");
 	if (SNAPSHOT) {
-		$("viewer").replaceChildren(who, el("span", { class: "saved" }, `Saved ${formatTime(SNAPSHOT.savedAt)}`));
+		$("viewer").replaceChildren(who, el("span", { class: "saved" }, `Saved ${formatTime(SNAPSHOT.savedAt)}`), rewindButton);
 		return;
 	}
 	$("viewer").replaceChildren(
 		who,
+		rewindButton,
 		el("button", {
 			class: "button",
 			title: "Download this page as one HTML file that works offline, exactly as you see it now",
@@ -730,7 +750,8 @@ async function saveHtml(button) {
 	button.disabled = true;
 	button.textContent = "Saving...";
 	try {
-		const data = view.data;
+		// The full data, so the saved page can be rewound too.
+		const data = view.raw;
 		const [html, css, js, font, favicon] = await Promise.all([
 			fetchText("index.html"), fetchText("style.css"), fetchText("app.js"), dataUrl("Monocraft.ttf"), dataUrl("favicon.png"),
 		]);
@@ -776,6 +797,7 @@ function setTitle(title) {
 
 function showLogin(error) {
 	stopPolling();
+	view.raw = null;
 	view.data = null;
 	view.etag = null;
 	$("race").hidden = true;
@@ -872,11 +894,11 @@ async function poll() {
 		if (response.status === 200) {
 			localStorage.setItem("rivals.auth", JSON.stringify(auth));
 			view.etag = response.headers.get("ETag");
-			view.data = await response.json();
-			view.clockOffset = view.data.now - Date.now();
+			view.raw = await response.json();
+			view.clockOffset = view.raw.now - Date.now();
 			$("login").hidden = true;
 			$("race").hidden = false;
-			render();
+			applyData();
 		}
 	} catch (e) {
 		if (auth !== view.auth) return;
@@ -886,13 +908,210 @@ async function poll() {
 }
 
 function showSnapshot() {
-	view.data = SNAPSHOT.state;
+	view.raw = SNAPSHOT.state;
 	// "5m ago" stays relative to when the snapshot was saved.
 	view.clockOffset = SNAPSHOT.savedAt - Date.now();
 	$("login").hidden = true;
 	$("race").hidden = false;
-	render();
+	applyData();
 }
+
+// ---- rewind ----
+
+const REWIND_PLAY_MS = 30000; // a full replay takes about 30 seconds
+const REWIND_MIN_TICK_MS = 50;
+
+// at: null when live, otherwise the moment shown (everything earned at or before it).
+// times: every distinct moment something was earned, oldest first.
+const rewind = { open: false, barHidden: false, at: null, times: [], playTimer: null };
+
+/** Re-derives the shown data from the raw data and renders. */
+function applyData() {
+	if (!view.raw) return;
+	rewind.times = eventTimes(view.raw);
+	view.data = rewind.at == null ? view.raw : rewound(view.raw, rewind.at);
+	render();
+	updateRewindBar();
+}
+
+function eventTimes(data) {
+	const times = new Set();
+	for (const team of data.teams) {
+		for (const progress of Object.values(team.advancements)) {
+			if (progress.done) times.add(progress.at);
+			for (const earned of Object.values(progress.got || {})) times.add(earned.at);
+		}
+	}
+	return [...times].sort((a, b) => a - b);
+}
+
+/**
+ * The race as it was at {@code at}: only what was earned by then. Teams that this login only
+ * sees as a count (privacy "summary") have no history, so they show as hidden.
+ */
+function rewound(data, at) {
+	const byId = new Map(data.categories.flatMap((c) => c.advancements).map((a) => [a.id, a]));
+	const teams = data.teams.map((team) => {
+		if (!showsCompleted(team)) {
+			return showsCount(team) ? { ...team, visibility: "hidden", done: undefined, finished: false, finishedIn: undefined } : team;
+		}
+		const advancements = {};
+		let done = 0;
+		for (const [id, progress] of Object.entries(team.advancements)) {
+			const isDone = !!progress.done && progress.at <= at;
+			if (isDone) done++;
+			if (!progress.got) {
+				if (isDone) advancements[id] = progress;
+				continue;
+			}
+			const got = Object.fromEntries(Object.entries(progress.got).filter(([, earned]) => earned.at <= at));
+			const gotCount = Object.keys(got).length;
+			if (!isDone && !gotCount) continue;
+			const total = byId.has(id) ? byId.get(id).criteria.length : gotCount;
+			const entry = { done: isDone, count: isDone ? progress.count : Math.min(gotCount, progress.count, total), got };
+			if (isDone) Object.assign(entry, { by: progress.by, at: progress.at });
+			advancements[id] = entry;
+		}
+		const finished = !!team.finished && done >= data.total;
+		return { ...team, advancements, done, finished, finishedIn: finished ? team.finishedIn : undefined };
+	});
+	return { ...data, teams };
+}
+
+/** Slider position: how many moments are shown. The last position is live. */
+function rewindIndex() {
+	const times = rewind.times;
+	if (rewind.at == null) return times.length;
+	let i = 0;
+	while (i < times.length && times[i] <= rewind.at) i++;
+	return i;
+}
+
+function rewindTo(index) {
+	const times = rewind.times;
+	index = Math.max(0, Math.min(times.length, index));
+	// Live is only reached with "Live"; the end of the slider is the last moment, frozen.
+	rewind.at = index === 0 ? (times.length ? times[0] - 1 : 0) : times[index - 1];
+	applyData();
+}
+
+function stopPlaying() {
+	clearInterval(rewind.playTimer);
+	rewind.playTimer = null;
+}
+
+function togglePlay() {
+	if (rewind.playTimer) {
+		stopPlaying();
+		updateRewindBar();
+		return;
+	}
+	if (rewindIndex() >= rewind.times.length) rewindTo(0);
+	const count = Math.max(1, rewind.times.length);
+	const tick = Math.max(REWIND_MIN_TICK_MS, REWIND_PLAY_MS / count);
+	const step = Math.max(1, Math.round((count * tick) / REWIND_PLAY_MS));
+	rewind.playTimer = setInterval(() => {
+		const next = rewindIndex() + step;
+		if (next >= rewind.times.length) stopPlaying();
+		rewindTo(next);
+	}, tick);
+	updateRewindBar();
+}
+
+function openRewind(at, barHidden) {
+	rewind.open = true;
+	rewind.barHidden = barHidden;
+	rewind.at = at;
+	applyData();
+}
+
+function closeRewind() {
+	stopPlaying();
+	rewind.open = false;
+	rewind.at = null;
+	applyData();
+}
+
+/** Rewind button: opens at the start of the race, shows a hidden bar again, or goes back to live. */
+function toggleRewind() {
+	if (!rewind.open) {
+		const times = eventTimes(view.raw);
+		openRewind(times.length ? times[0] - 1 : 0, false);
+	} else if (rewind.barHidden) {
+		rewind.barHidden = false;
+		updateRewindBar();
+	} else {
+		closeRewind();
+	}
+}
+
+const rewindBar = {};
+
+function buildRewindBar() {
+	const button = (label, title, onclick) => el("button", { class: "button small", type: "button", title, onclick }, label);
+	rewindBar.slider = el("input", {
+		type: "range",
+		min: "0",
+		oninput: (e) => {
+			stopPlaying();
+			rewindTo(Number(e.target.value));
+		},
+	});
+	rewindBar.play = button("Play", "Replay the race from here", togglePlay);
+	rewindBar.label = el("span", { class: "rewind-label" });
+	$("rewind").replaceChildren(
+		el("div", { class: "button-row" },
+			button("Start", "Before anything was earned", () => { stopPlaying(); rewindTo(0); }),
+			button("<", "One step back", () => { stopPlaying(); rewindTo(rewindIndex() - 1); }),
+			rewindBar.play,
+			button(">", "One step forward", () => { stopPlaying(); rewindTo(rewindIndex() + 1); }),
+		),
+		rewindBar.slider,
+		rewindBar.label,
+		el("div", { class: "button-row" },
+			button("Hide", "Hide this bar, e.g. for recording. Press R or click Rewind to show it again", () => {
+				rewind.barHidden = true;
+				updateRewindBar();
+			}),
+			button("Live", "Back to the current state", closeRewind),
+		),
+	);
+}
+
+function updateRewindBar() {
+	$("rewind").hidden = !rewind.open || rewind.barHidden;
+	if (!rewind.open) return;
+	const index = rewindIndex();
+	const count = rewind.times.length;
+	rewindBar.slider.max = String(count);
+	rewindBar.slider.value = String(index);
+	rewindBar.play.textContent = rewind.playTimer ? "Pause" : "Play";
+	rewindBar.label.textContent = index === 0
+		? `Start of the race (0/${count})`
+		: `${formatTime(rewind.at)} (${index}/${count})`;
+}
+
+/** ?rewind=start or ?rewind=<date/time> opens the page rewound, with the bar hidden. */
+function rewindFromUrl() {
+	const param = new URLSearchParams(location.search).get("rewind");
+	if (!param) return;
+	const at = param === "start" ? -Infinity : Date.parse(param);
+	if (Number.isNaN(at)) return;
+	rewind.open = true;
+	rewind.barHidden = true;
+	rewind.at = at;
+}
+
+document.addEventListener("keydown", (e) => {
+	if (e.key !== "r" && e.key !== "R") return;
+	if (e.ctrlKey || e.metaKey || e.altKey || e.target.closest("input, textarea")) return;
+	if (!view.raw || !rewind.open) return;
+	rewind.barHidden = !rewind.barHidden;
+	updateRewindBar();
+});
+
+buildRewindBar();
+rewindFromUrl();
 
 setInterval(renderTimer, 1000);
 if (SNAPSHOT) showSnapshot();

@@ -162,6 +162,16 @@ good way to keep or share the results after the server is gone. It saves exactly
 what your login can see, so the privacy settings carry over, and no passwords
 are included.
 
+**Rewind** (top right) shows the race as it was at any earlier moment, e.g.
+a fresh 0% page for the start of a video. Drag the timeline, step through it,
+or press Play to replay the whole race in about 30 seconds. "Hide" hides the
+timeline for recording (press `R` or click Rewind to bring it back), "Live"
+goes back to the current state. Opening the page with `?rewind=start` or
+`?rewind=2026-12-06T18:00` (local time) starts rewound with the timeline
+hidden. This also works in saved HTML files. Use a login that sees the teams
+at `completed` or `full` (e.g. the organizer login): teams only seen as a
+`summary` count have no history, so they show as `?` while rewound.
+
 Credit goes to the first teammate who earned a criterion (it is shared with the
 rest right away). An advancement counts for whoever earned its last criterion.
 Progress a player had before joining a team counts as theirs. Privacy applies
