@@ -705,3 +705,8 @@ details.prog summary::-webkit-details-marker {
 #log-more {
 	margin-top: 8px;
 }
+
+.viewer .saved {
+	color: #aaa;
+	font-size: 12px;
+}

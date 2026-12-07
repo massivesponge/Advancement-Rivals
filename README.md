@@ -156,6 +156,12 @@ Two more pages:
   can be filtered by team and player, or set to "Advancements only", and
   exported with "Download CSV".
 
+**Save as HTML** (top right) downloads the page as a single HTML file with the
+race data, font, icons and player heads built in. It works offline, so it's a
+good way to keep or share the results after the server is gone. It saves exactly
+what your login can see, so the privacy settings carry over, and no passwords
+are included.
+
 Credit goes to the first teammate who earned a criterion (it is shared with the
 rest right away). An advancement counts for whoever earned its last criterion.
 Progress a player had before joining a team counts as theirs. Privacy applies

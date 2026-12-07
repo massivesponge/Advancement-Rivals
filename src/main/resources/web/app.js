@@ -4,6 +4,9 @@ const POLL_MS = 2000;
 const MAX_TOOLTIP_MISSING = 24;
 const LOG_PAGE = 200;
 
+// Set when this page is a saved snapshot (see saveHtml): data and images are embedded, no server.
+const SNAPSHOT = window.RIVALS_SNAPSHOT || null;
+
 const PAGES = [
 	{ id: "race", title: "Race" },
 	{ id: "players", title: "Players" },
@@ -206,12 +209,29 @@ function letterIcon(itemId, title) {
 	return el("div", { class: "icon letter" }, (title || itemId.split(":").pop()).charAt(0).toUpperCase());
 }
 
+function iconUrl(itemId) {
+	const [namespace, path] = itemId.includes(":") ? itemId.split(":") : ["minecraft", itemId];
+	return `icon/${namespace}/${path}.png`;
+}
+
+function frameUrl(frame, obtained) {
+	return `tex/gui/sprites/advancements/${frame}_frame_${obtained ? "obtained" : "unobtained"}.png`;
+}
+
+function avatarUrl(name, size) {
+	return `https://mc-heads.net/avatar/${encodeURIComponent(name)}/${size}`;
+}
+
+/** In a snapshot, the embedded copy of an image; otherwise the URL itself. */
+function asset(url) {
+	return (SNAPSHOT && SNAPSHOT.assets[url]) || url;
+}
+
 function iconNode(itemId, title) {
 	if (!view.data.texturesReady) return letterIcon(itemId, title);
-	const [namespace, path] = itemId.includes(":") ? itemId.split(":") : ["minecraft", itemId];
 	return el("img", {
 		class: "icon",
-		src: `icon/${namespace}/${path}.png`,
+		src: asset(iconUrl(itemId)),
 		alt: "",
 		draggable: "false",
 		onerror: (e) => e.target.replaceWith(letterIcon(itemId, title)),
@@ -279,10 +299,10 @@ function slotNode(adv) {
 	}));
 	// Vanilla frame sprites from the client jar: gold when obtained, grey when not.
 	const framed = view.data.texturesReady;
-	const frameUrl = `url("tex/gui/sprites/advancements/${adv.frame}_frame_${dim ? "unobtained" : "obtained"}.png")`;
+	const frame = `url("${asset(frameUrl(adv.frame, !dim))}")`;
 	return el("div", {
 		class: `slot ${adv.frame}${dim ? " dim" : ""}${framed ? " framed" : ""}`,
-		style: framed ? { backgroundImage: frameUrl } : {},
+		style: framed ? { backgroundImage: frame } : {},
 		onmouseenter: (e) => showTooltip(e, adv),
 		onmousemove: moveTooltip,
 		onmouseleave: hideTooltip,
@@ -313,7 +333,7 @@ function renderTeams() {
 			finished,
 			el("ul", { class: "members" }, team.members.map((m) =>
 				el("li", { class: m.online ? "on" : "off", title: m.online ? "online" : "offline" },
-					el("img", { src: `https://mc-heads.net/avatar/${encodeURIComponent(m.name)}/16`, alt: "", onerror: (e) => e.target.remove() }),
+					el("img", { src: asset(avatarUrl(m.name, 16)), alt: "", onerror: (e) => e.target.remove() }),
 					m.name,
 					el("i", { class: "dot" }),
 				),
@@ -439,7 +459,7 @@ function playerCard(team, player, teamDone) {
 	const progressive = [...player.progressive.entries()].sort((a, b) => b[1] - a[1]);
 	return el("div", { class: `player${player.member ? "" : " former"}` },
 		el("div", { class: "player-head" },
-			el("img", { src: `https://mc-heads.net/avatar/${encodeURIComponent(player.name)}/32`, alt: "", onerror: (e) => e.target.remove() }),
+			el("img", { src: asset(avatarUrl(player.name, 32)), alt: "", onerror: (e) => e.target.remove() }),
 			el("div", {},
 				el("div", { class: "player-name" }, player.name),
 				el("div", { class: "player-sub" }, player.member ? (player.online ? "online" : "offline") : "not on the team anymore"),
@@ -591,8 +611,8 @@ function renderTimer() {
 		timer.textContent = formatDuration(Math.max(...finishes));
 		return;
 	}
-	if (data.paused) {
-		timer.textContent = `${formatDuration(data.elapsed)} (paused)`;
+	if (data.paused || SNAPSHOT) {
+		timer.textContent = `${formatDuration(data.elapsed)}${data.paused ? " (paused)" : ""}`;
 		return;
 	}
 	const sincePoll = Date.now() + view.clockOffset - data.now;
@@ -630,7 +650,120 @@ function renderViewer() {
 	else if (view.data.viewer === "@organizer") who = el("span", {}, "Organizer view");
 	else who = el("span", {}, "Spectating");
 	$("viewer").hidden = false;
-	$("viewer").replaceChildren(who, el("button", { class: "button", onclick: logout }, "Log out"));
+	if (SNAPSHOT) {
+		$("viewer").replaceChildren(who, el("span", { class: "saved" }, `Saved ${formatTime(SNAPSHOT.savedAt)}`));
+		return;
+	}
+	$("viewer").replaceChildren(
+		who,
+		el("button", {
+			class: "button",
+			title: "Download this page as one HTML file that works offline, exactly as you see it now",
+			onclick: (e) => saveHtml(e.currentTarget),
+		}, "Save as HTML"),
+		el("button", { class: "button", onclick: logout }, "Log out"),
+	);
+}
+
+// ---- save as HTML ----
+
+async function fetchText(url) {
+	const response = await fetch(url, { cache: "no-cache" });
+	if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
+	return response.text();
+}
+
+/** The file at {@code url} as a data: URL, or null if it can't be loaded (e.g. offline heads). */
+async function dataUrl(url) {
+	try {
+		const response = await fetch(url);
+		if (!response.ok) return null;
+		const blob = await response.blob();
+		return await new Promise((resolve, reject) => {
+			const reader = new FileReader();
+			reader.onload = () => resolve(reader.result);
+			reader.onerror = reject;
+			reader.readAsDataURL(blob);
+		});
+	} catch (e) {
+		return null;
+	}
+}
+
+/** Every image the snapshot can show: icons, frames and the heads of everyone in the data. */
+function snapshotImageUrls(data) {
+	const urls = new Set();
+	if (data.texturesReady) {
+		for (const category of data.categories) {
+			urls.add(iconUrl(category.icon));
+			for (const adv of category.advancements) urls.add(iconUrl(adv.icon));
+		}
+		for (const frame of ["task", "goal", "challenge"]) {
+			urls.add(frameUrl(frame, true));
+			urls.add(frameUrl(frame, false));
+		}
+	}
+	const names = new Set();
+	for (const team of data.teams) {
+		for (const member of team.members) names.add(member.name);
+		for (const progress of Object.values(team.advancements)) {
+			if (progress.by) names.add(progress.by);
+			for (const earned of Object.values(progress.got || {})) names.add(earned.by);
+		}
+	}
+	for (const name of names) {
+		urls.add(avatarUrl(name, 16));
+		urls.add(avatarUrl(name, 32));
+	}
+	return [...urls];
+}
+
+// Embedded text must not close the <script> tag it sits in.
+const scriptSafe = (text) => text.replace(/<\/(script)/gi, "<\\/$1");
+
+/**
+ * Downloads the page as one self-contained HTML file: the race exactly as this login sees it
+ * (so privacy carries over), with the font, icons and heads embedded. No passwords are included.
+ */
+async function saveHtml(button) {
+	const label = button.textContent;
+	button.disabled = true;
+	button.textContent = "Saving...";
+	try {
+		const data = view.data;
+		const [html, css, js, font, favicon] = await Promise.all([
+			fetchText("index.html"), fetchText("style.css"), fetchText("app.js"), dataUrl("Monocraft.ttf"), dataUrl("favicon.png"),
+		]);
+		const assets = {};
+		await Promise.all(snapshotImageUrls(data).map(async (url) => {
+			const embedded = await dataUrl(url);
+			if (embedded) assets[url] = embedded;
+		}));
+		const savedAt = Date.now() + view.clockOffset;
+		const snapshot = JSON.stringify({ savedAt, state: data, assets }).replace(/</g, "\\u003c");
+		const style = font ? css.replace('url("Monocraft.ttf")', () => `url("${font}")`) : css;
+		// Function replacements, so "$" in the embedded code is not read as a pattern.
+		const page = html
+			.replace(/<link rel="icon"[^>]*>/, () => (favicon ? `<link rel="icon" type="image/png" href="${favicon}">` : ""))
+			.replace(/<link rel="stylesheet"[^>]*>/, () => `<style>\n${style}\n</style>`)
+			.replace(/<script src="app.js"><\/script>/, () =>
+				`<script>window.RIVALS_SNAPSHOT = ${snapshot};</script>\n<script>\n${scriptSafe(js)}\n</script>`);
+		const date = new Date(savedAt);
+		const day = [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
+		const link = el("a", {
+			href: URL.createObjectURL(new Blob([page], { type: "text/html" })),
+			download: `${(data.title || "rivals").replace(/[^\w-]+/g, "_")}-${day}.html`,
+		});
+		document.body.append(link);
+		link.click();
+		link.remove();
+		setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+	} catch (e) {
+		alert(`Could not save the page: ${e.message}`);
+	} finally {
+		button.disabled = false;
+		button.textContent = label;
+	}
 }
 
 function setTitle(title) {
@@ -752,6 +885,16 @@ async function poll() {
 	view.pollTimer = setTimeout(poll, POLL_MS);
 }
 
+function showSnapshot() {
+	view.data = SNAPSHOT.state;
+	// "5m ago" stays relative to when the snapshot was saved.
+	view.clockOffset = SNAPSHOT.savedAt - Date.now();
+	$("login").hidden = true;
+	$("race").hidden = false;
+	render();
+}
+
 setInterval(renderTimer, 1000);
-if (view.auth) startPolling();
+if (SNAPSHOT) showSnapshot();
+else if (view.auth) startPolling();
 else showLogin();
